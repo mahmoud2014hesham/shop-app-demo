@@ -64,8 +64,10 @@ const num=v=>{v=String(v??'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.index
 const r2=n=>Math.round((n+Number.EPSILON)*100)/100;
 const r3=n=>Math.round((n+Number.EPSILON)*1000)/1000;
 let S={}; // settings cache
-const money=n=>new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n||0)+' '+(S.currency||'ج.م');
-const fdt=d=>new Date(d).toLocaleString('ar-EG');
+const money=n=>'\u200E'+new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n||0)+'\u200E '+(S.currency||'ج.م');
+const fdate=d=>'\u200E'+new Date(d).toLocaleDateString('en-GB');
+const ftime=d=>'\u200E'+new Date(d).toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit'}).replace('AM','ص').replace('PM','م');
+const fdt=d=>fdate(d)+' '+ftime(d);
 class AppErr extends Error{}
 function toast(m,err){const t=$('#toast');t.textContent=m;t.className=err?'err':'';t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',err?5000:2500)}
 function confirmBox(msg){return new Promise(res=>{const o=document.createElement('div');o.id='cfm';o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;padding:20px;z-index:80';o.innerHTML=`<div class="box" style="background:var(--card);border-radius:12px;padding:18px;width:100%;max-width:520px;margin-top:60px"><h3>تأكيد</h3><p>${esc(msg)}</p><div class="row"><button class="btn danger" id="cy">نعم، متأكد</button><button class="btn sec" id="cn">إلغاء</button></div></div>`;document.body.appendChild(o);$('#cy').onclick=()=>{o.remove();res(true)};$('#cn').onclick=()=>{o.remove();res(false)}})}
@@ -1059,7 +1061,7 @@ const Rep={
   price_history(c,pid){const rows=[];c.purchases.filter(p=>p.status==='approved').forEach(p=>p.items.filter(i=>i.product_id===pid).forEach(i=>rows.push({ts:p.approved_at||p.ts,sup:(c.suppliers.find(s=>s.id===p.supplier_id)||{}).name||'نقدي',unit:i.unit_name,cost:i.unit_cost,cpb:i.cost_per_base,no:p.no})));return rows.sort((a,b)=>b.ts.localeCompare(a.ts))},
   supplier_compare(c,pid){const m={};this.price_history(c,pid).forEach(r=>{if(!m[r.sup])m[r.sup]=r});return Object.values(m).sort((a,b)=>a.cpb-b.cpb)}
 };
-const fmtCell=(v,t)=>{if(v===''||v==null)return '';if(t==='money')return money(v);if(t==='dt')return v?fdt(v):'';if(t==='num')return new Intl.NumberFormat('ar-EG',{maximumFractionDigits:3}).format(v);return esc(v)};
+const fmtCell=(v,t)=>{if(v===''||v==null)return '';if(t==='money')return money(v);if(t==='dt')return v?fdt(v):'';if(t==='num')return new Intl.NumberFormat('en-US',{maximumFractionDigits:3}).format(v);return esc(v)};
 async function runReport(id,from,to,opt){const c=await Rep.ctx(from,to);const def=Rep.list.find(x=>x.id===id);const r=def.run(c,opt);r.title=def.title;return r}
 function reportToCsv(r){const head=r.cols.map(x=>x[1]);const rows=r.rows.map(row=>r.cols.map(([k])=>row[k]??''));if(r.sum){rows.push(r.cols.map(([k],i)=>i===0?'الإجمالي':(r.sum.includes(k)?r2(r.rows.reduce((a,b)=>a+(Number(b[k])||0),0)):'')))}return csvEncode([head,...rows])}
 
@@ -1070,14 +1072,14 @@ const monthStart=()=>todayStr().slice(0,8)+'01';
 const T_MV={opening:'رصيد افتتاحي',purchase:'شراء',sale:'بيع',sale_return:'مرتجع بيع',sale_cancel:'إلغاء بيع',purchase_return:'مرتجع شراء',inventory_adj:'تسوية جرد',inventory_correction:'تصحيح جرد',transfer_in:'نقل وارد',transfer_out:'نقل صادر'};
 function tbl(cols,rows,empty='لا توجد بيانات'){if(!rows.length)return `<div class="empty">${empty}</div>`;return `<div class="tw"><table><tr>${cols.map(c=>`<th>${c[1]}</th>`).join('')}</tr>${rows.map(r=>`<tr>${cols.map(([k,l,t])=>`<td>${t==='html'?r[k]:fmtCell(r[k],t)}</td>`).join('')}</tr>`).join('')}</table></div>`}
 function pickSel(id,items,sel,ph){return `<select id="${id}">${ph!==undefined?`<option value="">${ph}</option>`:''}${items.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`}
-const PRINT_CSS=p=>p==='A4'?'@page{size:A4;margin:12mm}body{font:13px Tahoma,Arial;color:#000}':'@page{size:80mm auto;margin:2mm}body{width:76mm;font:12px Tahoma,Arial;color:#000}';
+const PRINT_CSS=p=>p==='A4'?'@page{size:A4;margin:14mm}body{font:15px Tahoma,Arial;color:#000;max-width:182mm;margin:0 auto}h2{font-size:26px}':'@page{size:80mm auto;margin:2mm}body{width:76mm;font:12px Tahoma,Arial;color:#000}';
 function printDoc(title,body,paper){paper=paper||S.paper||'80';window.__lastPrint={title,body,paper};
   const f=document.createElement('iframe');f.style.cssText='position:fixed;right:-9999px;width:0;height:0;border:0';document.body.appendChild(f);
-  const d=f.contentWindow.document;d.open();d.write(`<html dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PRINT_CSS(paper)}h2,h3{text-align:center;margin:4px 0}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px dashed #888;padding:3px 2px;text-align:right;font-size:inherit}.c{text-align:center}.tot td{font-weight:bold;border-top:1px solid #000}.m{display:flex;justify-content:space-between}</style></head><body>${body}</body></html>`);d.close();
+  const d=f.contentWindow.document;d.open();d.write(`<html dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PRINT_CSS(paper)}h2,h3{text-align:center;margin:4px 0}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px dashed #888;padding:3px 2px;text-align:right;font-size:inherit}.c{text-align:center}.tot td{font-weight:bold;border-top:1px solid #000}.m{display:flex;justify-content:space-between}${paper==='A4'?'th,td{padding:7px 5px}img{width:110px!important;height:110px!important}':''}</style></head><body>${body}</body></html>`);d.close();
   setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(e){}setTimeout(()=>f.remove(),3000)},300)}
 const shopHead=()=>`${logoImg(72)}<h2>${esc(S.shop_name||'')}</h2>${S.shop_address?`<div class="c">${esc(S.shop_address)}</div>`:''}${S.shop_phone?`<div class="c">${esc(S.shop_phone)}</div>`:''}`;
 function receiptHtml(s){
-  return `${shopHead()}<hr><div>فاتورة: ${esc(s.no)}</div><div>التاريخ: ${new Date(s.ts).toLocaleDateString('ar-EG')}</div><div>الوقت: ${new Date(s.ts).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}</div><div>العميل: ${esc(s.customer_name)}</div><div>الكاشير: ${esc(s.user_name)}</div>${s.status==='cancelled'?'<h3>*** ملغاة ***</h3>':''}
+  return `${shopHead()}<hr><div>فاتورة: ${esc(s.no)}</div><div>التاريخ: ${fdate(s.ts)}</div><div>الوقت: ${ftime(s.ts)}</div><div>العميل: ${esc(s.customer_name)}</div><div>الكاشير: ${esc(s.user_name)}</div>${s.status==='cancelled'?'<h3>*** ملغاة ***</h3>':''}
   <table><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>${s.items.map(i=>`<tr><td>${esc(i.name)}${i.discount>0?`<br><small>خصم ${i.discount}</small>`:''}</td><td>${i.qty} ${esc(i.unit_name)}</td><td>${r2(i.unit_price)}</td><td>${r2(i.line_total)}</td></tr>`).join('')}</table>
   <table>${s.inv_discount>0?`<tr><td>خصم الفاتورة</td><td>${money(s.inv_discount)}</td></tr>`:''}<tr class="tot"><td>الإجمالي</td><td>${money(s.total)}</td></tr><tr><td>المدفوع (${s.payments.map(p=>esc(p.method)).join('، ')||'-'})</td><td>${money(s.paid)}</td></tr>${s.change>0?`<tr><td>الباقي للعميل</td><td>${money(s.change)}</td></tr>`:''}<tr><td>المتبقي</td><td>${money(s.remaining)}</td></tr></table>
   ${S.receipt_thanks?`<p class="c">${esc(S.receipt_thanks)}</p>`:''}`}
