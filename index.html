@@ -118,18 +118,19 @@ const PERMS={
  'users.manage':'إدارة المستخدمين','settings.edit':'تعديل الإعدادات','audit.view':'عرض سجل العمليات','backup.manage':'النسخ الاحتياطي والاستعادة',
  'sales.create':'البيع من الكاشير','sales.price_edit':'تعديل سعر البيع في الكاشير','sales.discount':'منح خصم','sales.cancel':'إلغاء الفواتير','returns.create':'تنفيذ مرتجعات المبيعات',
  'inventory.manage':'الجرد ونقل المخازن','purchases.create':'تسجيل فواتير الشراء','purchases.approve':'اعتماد المشتريات ومرتجعاتها','reports.view':'عرض التقارير',
- 'debts.manage':'إدارة المديونيات والدفعات','customers.edit':'إدارة العملاء','suppliers.edit':'إدارة الموردين','expenses.manage':'تسجيل المصروفات','shifts.manage':'فتح وإقفال الوردية','cash.manage':'سحب/إضافة نقدية للصندوق','sync.manage':'المزامنة','drawings.manage':'مسحوبات المالك (للمدير الرئيسي فقط)'};
+ 'debts.manage':'إدارة المديونيات والدفعات','customers.edit':'إدارة العملاء','suppliers.edit':'إدارة الموردين','expenses.manage':'تسجيل المصروفات','shifts.manage':'فتح وإقفال الوردية','cash.manage':'سحب/إضافة نقدية للصندوق','sync.manage':'المزامنة','drawings.manage':'مسحوبات المالك'};
+const OWNER_ONLY=['reports.view','products.cost','purchases.create','purchases.approve']; // الأرباح والتكلفة والمشتريات: للمالك فقط ومش قابلة للتفعيل لأي مستخدم تاني
 const ROLES={
  owner:{name:'صاحب المحل',perms:Object.keys(PERMS)},
- manager:{name:'مدير',perms:Object.keys(PERMS).filter(p=>!['users.manage','backup.manage','settings.edit','drawings.manage'].includes(p))},
+ manager:{name:'مدير',perms:Object.keys(PERMS).filter(p=>!['users.manage','backup.manage','settings.edit','drawings.manage',...OWNER_ONLY].includes(p))},
  cashier:{name:'كاشير',perms:['products.view','sales.create','sales.discount','returns.create','debts.manage','customers.edit','shifts.manage']},
- storekeeper:{name:'موظف مخزن',perms:['products.view','products.edit','inventory.manage','purchases.create']}};
+ storekeeper:{name:'موظف مخزن',perms:['products.view','products.edit','inventory.manage']}};
 async function hashPw(pw,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);
   const b=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},k,256);return b64(new Uint8Array(b))}
 const b64=u=>btoa(String.fromCharCode(...u));const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const Auth={
   user:null,
-  can(p){if(!this.user||this.user.active===false)return false;if(this.user.role==='owner')return true;if(p==='drawings.manage')return false;if(this.user.role==='cashier'&&!ROLES.cashier.perms.includes(p))return false;return (this.user.perms||[]).includes(p)},
+  can(p){if(!this.user||this.user.active===false)return false;if(this.user.role==='owner')return true;if(OWNER_ONLY.includes(p))return false;return (this.user.perms||[]).includes(p)},
   need(p){if(!this.can(p))throw new AppErr('ليس لديك صلاحية لتنفيذ هذه العملية')},
   async login(username,pw){
     const us=await DB.all('users');const u=us.find(x=>x.username===username.trim());
@@ -546,14 +547,14 @@ Views.users=async root=>{
   root.innerHTML=shell('المستخدمون',`<div class="card tw"><table><tr><th>الاسم</th><th>اسم المستخدم</th><th>الدور</th><th>الحالة</th><th></th></tr>${us.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.username)}</td><td>${ROLES[u.role]?.name}</td><td><span class="tag ${u.active!==false?'ok':'off'}">${u.active!==false?'فعال':'معطل'}</span></td><td>${ok?`<button class="btn sm sec" onclick="userEdit('${u.id}')">تعديل</button>`:''}</td></tr>`).join('')}</table></div>`,ok?`<button class="btn" onclick="userEdit()">+ مستخدم جديد</button><button class="btn sec" onclick="recNew()">كود استرجاع جديد لحسابي</button>`:`<button class="btn sec" onclick="recNew()">كود استرجاع جديد لحسابي</button>`);
 };
 window.userEdit=id=>guard(async()=>{Auth.need('users.manage');const u=id?await DB.get('users',id):{name:'',username:'',role:'cashier',perms:ROLES.cashier.perms,active:true};
-  const pbox=perms=>Object.entries(PERMS).map(([k,l])=>`<label class="sw" style="margin:2px 0;color:var(--text)"><input type="checkbox" class="pp" value="${k}" ${perms.includes(k)?'checked':''}> ${l}</label>`).join('');
+  const pbox=perms=>Object.entries(PERMS).filter(([k])=>!OWNER_ONLY.includes(k)).map(([k,l])=>`<label class="sw" style="margin:2px 0;color:var(--text)"><input type="checkbox" class="pp" value="${k}" ${perms.includes(k)?'checked':''}> ${l}</label>`).join('');
   openModal(`<h3>${id?'تعديل':'إضافة'} مستخدم</h3><div class="row"><div><label>الاسم</label><input id="x_n" value="${esc(u.name)}"></div><div><label>اسم المستخدم</label><input id="x_u" value="${esc(u.username)}" ${id?'readonly':''}></div></div>
   <div class="row"><div><label>${id?'كلمة مرور جديدة (اتركها فارغة لعدم التغيير)':'كلمة المرور'}</label><input id="x_p" type="password"></div><div><label>الدور</label><select id="x_r">${Object.entries(ROLES).map(([k,r])=>`<option value="${k}" ${k===u.role?'selected':''}>${r.name}</option>`).join('')}</select></div></div>
-  <label>الصلاحيات (تتغير تلقائيًا مع الدور ويمكن تخصيصها)</label><div id="pb" class="row" style="gap:0 20px">${pbox(u.perms)}</div>
+  <label>الشاشات والصلاحيات المسموحة لهذا المستخدم (علّم اللي عايزه، الافتراضي حسب الدور)</label><p style="color:var(--muted);font-size:13px;margin:2px 0">الأرباح والتقارير وأسعار الشراء والمشتريات للمالك بس، ومفيش مستخدم تاني يقدر يشوفها حتى لو علّمت.</p><div id="pb" class="row" style="gap:0 20px">${pbox(u.perms)}</div>
   <label class="sw"><input type="checkbox" id="x_a" ${u.active!==false?'checked':''}> فعال</label><br><div class="row"><button class="btn" id="x_s">حفظ</button><button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
   $('#x_r').onchange=()=>{$('#pb').innerHTML=pbox(ROLES[$('#x_r').value].perms)};
   $('#x_s').onclick=()=>guard(async()=>{
-    const perms=[...document.querySelectorAll('.pp:checked')].map(x=>x.value),role=$('#x_r').value,active=$('#x_a').checked,pw=$('#x_p').value;
+    const perms=[...document.querySelectorAll('.pp:checked')].map(x=>x.value).filter(k=>!OWNER_ONLY.includes(k)),role=$('#x_r').value,active=$('#x_a').checked,pw=$('#x_p').value;
     const all=await DB.all('users');
     const owners=all.filter(x=>x.role==='owner'&&x.active!==false&&x.id!==u.id);
     if(id&&u.role==='owner'&&(role!=='owner'||!active)&&!owners.length)throw new AppErr('لازم يفضل صاحب محل واحد فعال على الأقل');
@@ -633,7 +634,7 @@ function splitPayments(total,payments){
 
 const Ops={
 /* ---------- المبيعات ---------- */
-async createSale({cart,customer_id,payments,inv_discount=0,warehouse_id,note=''}){
+async createSale({cart,customer_id,payments,inv_discount=0,warehouse_id,note='',allow_below_cost=false}){
   Auth.need('sales.create');
   if(!cart||!cart.length)throw new AppErr('السلة فاضية');
   inv_discount=needMoney(inv_discount,'الخصم غير صحيح');
@@ -659,6 +660,10 @@ async createSale({cart,customer_id,payments,inv_discount=0,warehouse_id,note=''}
     const subtotal=r2(items.reduce((a,b)=>a+b.line_total,0));
     if(inv_discount>subtotal)throw new AppErr('خصم الفاتورة أكبر من الإجمالي');
     const total=r2(subtotal-inv_discount);
+    if(hasDisc){const low=items.filter(i=>r2(i.line_total-(subtotal>0?inv_discount*i.line_total/subtotal:0))<i.cogs);
+      if(low.length){if(Auth.user.role!=='owner')throw new AppErr('الخصم ده كبير على الصنف. قلّل الخصم عشان ما يبقاش السعر أقل من الحد المسموح.');
+        if(!allow_below_cost){const e=new AppErr('الخصم بيخلي سعر ('+low.map(i=>i.name).join('، ')+') أقل من التكلفة.');e.belowCost=true;throw e}
+        t.audit('sale.below_cost','sale',null,{items:low.map(i=>i.name)})}}
     const sp=splitPayments(total,payments);const remaining=r2(total-sp.paid);
     let cust=null;
     if(customer_id){cust=await t.get('customers',customer_id);if(!cust||cust.active===false)throw new AppErr('العميل غير موجود أو معطل')}
@@ -1173,7 +1178,8 @@ window.posCredit=()=>{POS.pays={};posCart()};
 window.posNewCust=()=>partyEdit('customer',null,async rec=>{POS.meta=await posMeta();POS.customer_id=rec.id;posCart()});
 window.posCheckout=()=>guard(async()=>{
   const pm=payMethods();const payments=pm.map(m=>({method:m,amount:num(POS.pays[m])||0})).filter(x=>x.amount>0);
-  const sale=await Ops.createSale({cart:POS.cart,customer_id:POS.customer_id||null,payments,inv_discount:num(POS.disc)||0,warehouse_id:POS.meta.wh.id});
+  const args={cart:POS.cart,customer_id:POS.customer_id||null,payments,inv_discount:num(POS.disc)||0,warehouse_id:POS.meta.wh.id};let sale;
+  try{sale=await Ops.createSale(args)}catch(e){if(!e.belowCost)throw e;if(!await confirmBox(e.message+' تكمل البيع؟'))return;sale=await Ops.createSale({...args,allow_below_cost:true})}
   POS.cart=[];POS.pays={};POS.disc=0;POS.customer_id='';POS.meta=await posMeta();
   openModal(`<h3>تم البيع ✔ ${esc(sale.no)}</h3><div style="max-height:50vh;overflow:auto;border:1px solid var(--bd);padding:8px;border-radius:8px">${receiptHtml(sale)}</div><br><div class="row"><button class="btn" onclick="printSale('${sale.id}')">طباعة الفاتورة</button><button class="btn sec" onclick="waSend('${sale.id}')"><span class="bico">💬</span>إرسال واتساب</button><button class="btn sec" onclick="closeModal();go('pos')">فاتورة جديدة</button></div>`);
   window.__lastSale=sale});
@@ -1403,7 +1409,7 @@ Views.stock=async root=>{
   let body='';
   const [ws,ps,cs,us]=await Promise.all([DB.all('warehouses'),DB.all('products'),DB.all('categories'),DB.all('units')]);const um=Object.fromEntries(us.map(u=>[u.id,u.name])),cm=Object.fromEntries(cs.map(c=>[c.id,c.name]));
   if(stockTab==='bal'){const st=await Ops.stockByWarehouse();const act=ps.filter(p=>p.active!==false);
-    body=`<div class="card">${tbl([['name','الصنف'],['cat','القسم'],...ws.map(w=>['w'+w.id,w.name,'num']),['tot','الإجمالي','num'],['val','القيمة','money'],['s','','html']],act.map(p=>{const by=st[p.id]||{};const t=r3(Object.values(by).reduce((a,b)=>a+b,0));const o={name:p.name+' ('+(um[p.base_unit_id]||'')+')',cat:cm[p.category_id]||'',tot:t,val:r2(Math.max(0,t)*avgOf(p)),s:p.min_stock>0&&t<=p.min_stock?'<span class="tag low">ناقص</span>':''};ws.forEach(w=>o['w'+w.id]=by[w.id]||0);return o}),'لا توجد أصناف')}</div>`}
+    body=`<div class="card">${tbl([['name','الصنف'],['cat','القسم'],...ws.map(w=>['w'+w.id,w.name,'num']),['tot','الإجمالي','num'],...(Auth.can('products.cost')?[['val','القيمة','money']]:[]),['s','','html']],act.map(p=>{const by=st[p.id]||{};const t=r3(Object.values(by).reduce((a,b)=>a+b,0));const o={name:p.name+' ('+(um[p.base_unit_id]||'')+')',cat:cm[p.category_id]||'',tot:t,val:r2(Math.max(0,t)*avgOf(p)),s:p.min_stock>0&&t<=p.min_stock?'<span class="tag low">ناقص</span>':''};ws.forEach(w=>o['w'+w.id]=by[w.id]||0);return o}),'لا توجد أصناف')}</div>`}
   if(stockTab==='inv'){const ss=(await DB.all('inventory_sessions')).sort((a,b)=>b.started_at.localeCompare(a.started_at));
     body=`${Auth.can('inventory.manage')?`<div class="card"><h3>بدء جرد جديد</h3><div class="row"><div><label>المخزن</label>${pickSel('iw',ws.filter(w=>w.active),'')}</div><div><label>الأقسام (اتركها فارغة لكل الأقسام)</label><select id="ic" multiple size="4">${cs.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div></div><label>اسم/وصف الجرد</label><input id="in"><br><button class="btn" id="igo">بدء الجرد</button></div>`:''}
     <div class="card">${tbl([['no','الجرد'],['name','الوصف'],['wh','المخزن'],['started_at','بدأ','dt'],['started_by','بواسطة'],['st','الحالة','html'],['a','','html']],ss.map(s=>({...s,wh:(ws.find(w=>w.id===s.warehouse_id)||{}).name,st:{draft:'<span class="tag low">مسودة</span>',review:'<span class="tag low">للمراجعة</span>',approved:'<span class="tag ok">معتمد</span>'}[s.status],a:`<button class="btn sm sec" onclick="invOpen('${s.id}')">فتح</button>`})),'لا توجد جرود')}</div>`}
@@ -1416,9 +1422,9 @@ Views.stock=async root=>{
 };
 window.invOpen=id=>guard(async()=>{const s=await DB.get('inventory_sessions',id);const ws=await DB.all('warehouses');const wn=(ws.find(w=>w.id===s.warehouse_id)||{}).name;const ed=s.status!=='approved'&&Auth.can('inventory.manage');
   const rows=s.lines.map((l,i)=>`<tr data-p="${l.product_id}"><td>${esc(l.name)}</td><td>${l.system_qty}</td><td>${ed?`<input class="ic2" type="number" step="any" min="0" style="width:90px" value="${l.counted??''}" oninput="invDiff(this,${l.system_qty},${l.avg_cost})">`:(l.counted??'-')}</td><td class="id2">${l.counted!==null?r3(l.counted-(l.system_at_approval??l.system_qty)):''}</td><td class="iv2">${l.counted!==null?money((l.counted-(l.system_at_approval??l.system_qty))*l.avg_cost):''}</td>${s.status==='approved'&&Auth.can('reports.view')&&l.counted!==null?`<td><button class="btn sm sec" onclick="invCorrect('${s.id}','${l.product_id}',${l.counted})">تصحيح</button></td>`:'<td></td>'}</tr>`).join('');
-  window.__inv=s;
-  openModal(`<h3>جرد ${esc(s.no)} - ${esc(wn)} <span class="tag">${{draft:'مسودة',review:'للمراجعة',approved:'معتمد'}[s.status]}</span></h3><div style="max-height:50vh;overflow:auto"><table id="it"><tr><th>الصنف</th><th>المسجل</th><th>الفعلي</th><th>الفرق (زيادة/عجز)</th><th>القيمة التقديرية</th><th></th></tr>${rows}</table></div><p id="isum"></p>
-  <div class="row">${ed?`<button class="btn sec" onclick="invSave('${id}',false)">حفظ مسودة</button><button class="btn" onclick="invSave('${id}',true)">إرسال للمراجعة</button>`:''}${s.status==='review'&&Auth.can('inventory.manage')?`<button class="btn danger" onclick="invApprove('${id}')">اعتماد وتحديث المخزون</button>`:''}<button class="btn sec" onclick="invPrint()">طباعة</button><button class="btn sec" onclick="invCsv()">تصدير</button><button class="btn sec" onclick="closeModal();route()">إغلاق</button></div>`);invSum()});
+  window.__inv=s;const _nc=!Auth.can('products.cost');
+  openModal(`<h3>جرد ${esc(s.no)} - ${esc(wn)} <span class="tag">${{draft:'مسودة',review:'للمراجعة',approved:'معتمد'}[s.status]}</span></h3><div style="max-height:50vh;overflow:auto"><table id="it"><tr><th>الصنف</th><th>المسجل</th><th>الفعلي</th><th>الفرق (زيادة/عجز)</th><th class="iv2">القيمة التقديرية</th><th></th></tr>${rows}</table></div><p id="isum"></p>${_nc?'<style>.iv2,#isum{display:none}</style>':''}
+  <div class="row">${ed?`<button class="btn sec" onclick="invSave('${id}',false)">حفظ مسودة</button><button class="btn" onclick="invSave('${id}',true)">إرسال للمراجعة</button>`:''}${s.status==='review'&&Auth.can('inventory.manage')?`<button class="btn danger" onclick="invApprove('${id}')">اعتماد وتحديث المخزون</button>`:''}${_nc?'':`<button class="btn sec" onclick="invPrint()">طباعة</button><button class="btn sec" onclick="invCsv()">تصدير</button>`}<button class="btn sec" onclick="closeModal();route()">إغلاق</button></div>`);invSum()});
 window.invDiff=(inp,sys,avg)=>{const tr=inp.closest('tr');if(inp.value===''){tr.querySelector('.id2').textContent='';tr.querySelector('.iv2').textContent=''}else{const d=r3(num(inp.value)-sys);tr.querySelector('.id2').textContent=d;tr.querySelector('.iv2').textContent=money(d*avg)}invSum()};
 function invSum(){let sv=0,sh=0,ex=0;document.querySelectorAll('#it tr[data-p]').forEach(tr=>{const d=tr.querySelector('.id2').textContent;if(d!==''){const v=Number(d);const l=window.__inv.lines.find(x=>x.product_id===tr.dataset.p);const val=v*l.avg_cost;if(v<0)sh+=val;else ex+=val}});D('isum').innerHTML=`قيمة العجز: <b style="color:var(--danger)">${money(-sh)}</b> · قيمة الزيادة: <b>${money(ex)}</b>`}
 function invCounts(){const c={};document.querySelectorAll('#it tr[data-p]').forEach(tr=>{const i=tr.querySelector('.ic2');if(i)c[tr.dataset.p]=i.value});return c}
