@@ -1209,17 +1209,28 @@ function makePdf(jpg,pw,ph,wpt,hpt){
   add(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`);
   const out=new Uint8Array(len);let o=0;parts.forEach(p=>{out.set(p,o);o+=p.length});return out}
 function waNum(raw){let d=String(raw||'').replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.startsWith('0'))d='20'+d.slice(1);return d}
+window.waDeliver=async(pdf,ref,num,msg)=>{
+  const blob=new Blob([pdf],{type:'application/pdf'});const name='invoice-'+ref+'.pdf';const link='https://wa.me/'+num+'?text='+encodeURIComponent(msg);
+  const mobile=/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  /* 1) موبايل: مشاركة الملف نفسه (Web Share) واختيار واتساب والعميل من القايمة */
+  if(mobile&&navigator.canShare&&navigator.share){try{const f=new File([blob],name,{type:'application/pdf'});
+    if(navigator.canShare({files:[f]})){await navigator.share({files:[f],text:msg});toast('اختار واتساب وبعدها العميل');return}}catch(e){if(e&&e.name==='AbortError')return}}
+  /* 2) نسخ الملف للحافظة (الكمبيوتر) ثم Ctrl+V في الشات. أغلب المتصفحات بترفض PDF وساعتها نكمل على 3 */
+  let hint='';
+  try{await navigator.clipboard.write([new ClipboardItem({'application/pdf':blob})]);hint='اتنسخ ملف الفاتورة. الصق الملف (Ctrl+V) في الشات'}catch(e){}
+  /* 3) تنزيل الملف وتنبيه لإرفاقه */
+  if(!hint){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);hint='اتنزل ملف الفاتورة PDF. ارفقه في الشات (زر المشبك) وابعت'}
+  toast(hint);window.open(link,'_blank')};
 window.waSend=id=>guard(async()=>{const s=await DB.get('sales',id);let ph='';if(s.customer_id){const c=await DB.get('customers',s.customer_id);ph=c?.phone||''}
   const nm=s.customer_id?s.customer_name:'';
   openModal(`<h3>💬 إرسال الفاتورة على واتساب</h3><label>رقم واتساب العميل</label><input id="wa_n" inputmode="tel" placeholder="01012345678" value="${esc(ph)}"><label>اسم العميل (اختياري)</label><input id="wa_nm" value="${esc(nm)}">
   <p style="color:var(--muted)">هيتنزل ملف PDF للفاتورة وبعدها يفتح واتساب على رقم العميل. ارفق الملف في المحادثة وابعت.</p><div class="row"><button class="btn" id="wa_go">تنزيل PDF وفتح واتساب</button><button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
   D('wa_go').onclick=()=>guard(async()=>{const num=waNum(D('wa_n').value);if(num.length<10||num.length>15)throw new AppErr('رقم الواتساب غير صحيح');
     const ref=S.public_ref!==false&&s.pref?s.pref:s.no;const pdf=await htmlToPdf(receiptHtml(s));
-    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'}));a.download='invoice-'+ref+'.pdf';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
     const list=(S.wa_contacts||[]).slice();let c=list.find(x=>x.phone===num);if(!c){c={phone:num,name:'',count:0};list.push(c)}
     if(D('wa_nm').value.trim())c.name=D('wa_nm').value.trim();c.last_invoice=ref;c.last_ts=now();c.count=(c.count||0)+1;await Settings.set('wa_contacts',list);
     const msg=`أهلا بيك${c.name?' يا '+c.name:''}، دي فاتورتك من ${S.shop_name||'المحل'} رقم ${ref}. شكرا لتعاملك معانا.`;
-    closeModal();toast('اتنزل ملف PDF. ارفقه في المحادثة اللي اتفتحت');window.open('https://wa.me/'+num+'?text='+encodeURIComponent(msg),'_blank')})});
+    closeModal();await waDeliver(pdf,ref,num,msg)})});
 Views.wa=async root=>{Auth.need('reports.view');const l=(S.wa_contacts||[]).slice().sort((a,b)=>(b.last_ts||'').localeCompare(a.last_ts||''));
   root.innerHTML=shell('أرقام واتساب العملاء',`<div class="card"><p style="color:var(--muted)">كل رقم بتبعت عليه فاتورة بيتسجل هنا تلقائي، ومحفوظ على الجهاز مع باقي البيانات (ويدخل في النسخ الاحتياطي).</p>${tbl([['name','الاسم'],['phone','الرقم'],['last_invoice','آخر فاتورة'],['last_ts','آخر إرسال','dt'],['count','عدد الفواتير','num']],l,'لسه مفيش أرقام')}<div class="row" style="margin-top:8px"><button class="btn sec" id="wa_x">تصدير CSV</button></div></div>`);
   D('wa_x').onclick=()=>{const csv='\ufeffالاسم,الرقم,آخر فاتورة,عدد الفواتير\n'+l.map(x=>[x.name||'',x.phone,x.last_invoice||'',x.count||0].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='whatsapp-customers.csv';a.click()}};
