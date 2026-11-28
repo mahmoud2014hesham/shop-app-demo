@@ -66,7 +66,7 @@ const money=n=>new Intl.NumberFormat('ar-EG',{minimumFractionDigits:2,maximumFra
 const fdt=d=>new Date(d).toLocaleString('ar-EG');
 class AppErr extends Error{}
 function toast(m,err){const t=$('#toast');t.textContent=m;t.className=err?'err':'';t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',err?5000:2500)}
-function confirmBox(msg){return new Promise(res=>{openModal(`<h3>تأكيد</h3><p>${esc(msg)}</p><div class="row"><button class="btn danger" id="cy">نعم، متأكد</button><button class="btn sec" id="cn">إلغاء</button></div>`);$('#cy').onclick=()=>{closeModal();res(true)};$('#cn').onclick=()=>{closeModal();res(false)}})}
+function confirmBox(msg){return new Promise(res=>{const o=document.createElement('div');o.id='cfm';o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-start;justify-content:center;padding:20px;z-index:80';o.innerHTML=`<div class="box" style="background:var(--card);border-radius:12px;padding:18px;width:100%;max-width:520px;margin-top:60px"><h3>تأكيد</h3><p>${esc(msg)}</p><div class="row"><button class="btn danger" id="cy">نعم، متأكد</button><button class="btn sec" id="cn">إلغاء</button></div></div>`;document.body.appendChild(o);$('#cy').onclick=()=>{o.remove();res(true)};$('#cn').onclick=()=>{o.remove();res(false)}})}
 function openModal(h){$('#mbox').innerHTML=h;$('#modal').style.display='flex'}
 function closeModal(){$('#modal').style.display='none';$('#mbox').innerHTML=''}
 function download(name,content,type){const b=new Blob([content],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
@@ -1179,8 +1179,8 @@ window.saleCancel=id=>{openModal(`<h3>إلغاء الفاتورة</h3><label>س�
 window.saleReturn=id=>guard(async()=>{const s=await DB.get('sales',id);const prev=await Ops.returnsOfSale(id);const done={};prev.forEach(r=>r.items.forEach(i=>done[i.idx]=r3((done[i.idx]||0)+i.qty)));
   openModal(`<h3>مرتجع من فاتورة ${esc(s.no)}</h3><table><tr><th>الصنف</th><th>المباع</th><th>سبق إرجاعه</th><th>كمية المرتجع</th></tr>${s.items.map((i,k)=>`<tr><td>${esc(i.name)}</td><td>${i.qty} ${esc(i.unit_name)}</td><td>${done[k]||0}</td><td><input type="number" step="any" min="0" class="rq" data-i="${k}" style="width:90px"></td></tr>`).join('')}</table>
   <label>السبب</label><input id="rr"><p style="color:var(--muted)">القيمة المرتجعة تُخصم من مديونية العميل أولًا (إن وجدت) والباقي يُرد نقدًا من الدرج، وترجع الكمية للمخزن.</p><div class="row"><button class="btn" id="rgo">تنفيذ المرتجع</button><button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
-  D('rgo').onclick=()=>guard(async()=>{const lines=[...document.querySelectorAll('.rq')].map(x=>({idx:+x.dataset.i,qty:num(x.value)})).filter(x=>x.qty>0);if(!await confirmBox('تأكيد تنفيذ المرتجع؟'))return;
-    const r=await Ops.createSaleReturn({sale_id:id,lines,reason:D('rr').value});closeModal();toast(`تم المرتجع ${r.no}: ${money(r.total)} (من المديونية ${money(r.to_debt)}، نقدًا ${money(r.to_cash)})`);route()})});
+  D('rgo').onclick=()=>guard(async()=>{const lines=[...document.querySelectorAll('.rq')].map(x=>({idx:+x.dataset.i,qty:num(x.value)})).filter(x=>x.qty>0);const reason=D('rr').value;if(!await confirmBox('تأكيد تنفيذ المرتجع؟'))return;
+    const r=await Ops.createSaleReturn({sale_id:id,lines,reason});closeModal();toast(`تم المرتجع ${r.no}: ${money(r.total)} (من المديونية ${money(r.to_debt)}، نقدًا ${money(r.to_cash)})`);route()})});
 
 /* ================= الوردية والنقدية ================= */
 Views.shifts=async root=>{
