@@ -44,6 +44,7 @@ th{color:var(--muted);font-weight:600;font-size:13px}
 .login{max-width:420px;margin:8vh auto;padding:0 14px}
 .sw{display:flex;gap:6px;align-items:center}
 .sw input{width:auto;min-height:auto}
+.navsec{width:100%;margin:10px 0 2px;padding:8px 10px;font-weight:700;font-size:13px;color:#ffd98a;border-top:1px solid rgba(255,255,255,.25)}.nico{display:inline-block;width:32px;font-size:21px;vertical-align:middle}.bico{font-size:18px;margin-inline-end:6px;vertical-align:middle}.btn{font-size:16px}
 #menubtn{display:none}
 @media(max-width:800px){#app{flex-direction:column}#menubtn{display:block;margin:8px 10px 0;padding:12px;border-radius:10px;border:0;background:var(--pri);color:#fff;font:700 16px inherit;font-family:inherit;text-align:center;position:sticky;top:0;z-index:20}#side{width:100%;display:none;flex-wrap:wrap;gap:4px}#side.open{display:flex}#side h2{width:100%}#side img{width:56px!important;height:56px!important;margin:0 0 4px!important}}
 @media print{#side,.noprint{display:none!important}}
@@ -117,18 +118,18 @@ const PERMS={
  'users.manage':'إدارة المستخدمين','settings.edit':'تعديل الإعدادات','audit.view':'عرض سجل العمليات','backup.manage':'النسخ الاحتياطي والاستعادة',
  'sales.create':'البيع من الكاشير','sales.price_edit':'تعديل سعر البيع في الكاشير','sales.discount':'منح خصم','sales.cancel':'إلغاء الفواتير','returns.create':'تنفيذ مرتجعات المبيعات',
  'inventory.manage':'الجرد ونقل المخازن','purchases.create':'تسجيل فواتير الشراء','purchases.approve':'اعتماد المشتريات ومرتجعاتها','reports.view':'عرض التقارير',
- 'debts.manage':'إدارة المديونيات والدفعات','customers.edit':'إدارة العملاء','suppliers.edit':'إدارة الموردين','expenses.manage':'تسجيل المصروفات','shifts.manage':'فتح وإقفال الوردية','cash.manage':'سحب/إضافة نقدية للصندوق','sync.manage':'المزامنة'};
+ 'debts.manage':'إدارة المديونيات والدفعات','customers.edit':'إدارة العملاء','suppliers.edit':'إدارة الموردين','expenses.manage':'تسجيل المصروفات','shifts.manage':'فتح وإقفال الوردية','cash.manage':'سحب/إضافة نقدية للصندوق','sync.manage':'المزامنة','drawings.manage':'مسحوبات المالك (للمدير الرئيسي فقط)'};
 const ROLES={
  owner:{name:'صاحب المحل',perms:Object.keys(PERMS)},
- manager:{name:'مدير',perms:Object.keys(PERMS).filter(p=>!['users.manage','backup.manage','settings.edit'].includes(p))},
- cashier:{name:'كاشير',perms:['products.view','sales.create','sales.discount','returns.create','debts.manage','customers.edit','shifts.manage','expenses.manage']},
+ manager:{name:'مدير',perms:Object.keys(PERMS).filter(p=>!['users.manage','backup.manage','settings.edit','drawings.manage'].includes(p))},
+ cashier:{name:'كاشير',perms:['products.view','sales.create','sales.discount','returns.create','debts.manage','customers.edit','shifts.manage']},
  storekeeper:{name:'موظف مخزن',perms:['products.view','products.edit','inventory.manage','purchases.create']}};
 async function hashPw(pw,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);
   const b=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},k,256);return b64(new Uint8Array(b))}
 const b64=u=>btoa(String.fromCharCode(...u));const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const Auth={
   user:null,
-  can(p){return !!this.user&&this.user.active!==false&&(this.user.role==='owner'||(this.user.perms||[]).includes(p))},
+  can(p){if(!this.user||this.user.active===false)return false;if(this.user.role==='owner')return true;if(p==='drawings.manage')return false;if(this.user.role==='cashier'&&!ROLES.cashier.perms.includes(p))return false;return (this.user.perms||[]).includes(p)},
   need(p){if(!this.can(p))throw new AppErr('ليس لديك صلاحية لتنفيذ هذه العملية')},
   async login(username,pw){
     const us=await DB.all('users');const u=us.find(x=>x.username===username.trim());
@@ -256,15 +257,23 @@ const CSV_UNIT_HEAD=['وحدة إضافية 1','معامل 1','سعر بيع 1',
 
 /* ================= الواجهة ================= */
 const nav=[
- ['dashboard','لوحة التحكم'],['pos','الكاشير'],['sales','فواتير البيع'],['shifts','الوردية والنقدية'],['products','الأصناف'],['categories','الأقسام'],['units','الوحدات'],['warehouses','المخازن'],['stock','المخزون والجرد'],
- ['customers','العملاء والمديونيات'],['suppliers','الموردون'],['purchases','المشتريات'],['expenses','المصروفات'],['reports','التقارير'],
+ ['daily','ملخص اليوم'],['dashboard','لوحة التحكم'],['pos','الكاشير'],['sales','فواتير البيع'],['shifts','الوردية والنقدية'],['products','الأصناف'],['categories','الأقسام'],['units','الوحدات'],['warehouses','المخازن'],['stock','المخزون والجرد'],
+ ['customers','العملاء والمديونيات'],['suppliers','الموردون'],['purchases','المشتريات'],['expenses','المصروفات'],['drawings','مسحوبات المالك'],['wa','أرقام واتساب'],['reports','التقارير'],
  ['users','المستخدمون'],['audit','سجل العمليات'],['sync','المزامنة'],['backup','النسخ الاحتياطي'],['einvoice','الفاتورة الإلكترونية'],['settings','الإعدادات']];
-const NAV_ICON={dashboard:'📊',pos:'🛒',sales:'🧾',shifts:'💵',products:'📦',categories:'🗂️',units:'📏',warehouses:'🏬',stock:'📋',customers:'👥',suppliers:'🚚',purchases:'📥',expenses:'💸',reports:'📈',users:'🔐',audit:'📜',sync:'🔄',backup:'💾',einvoice:'🧮',settings:'⚙️'};
+const NAVPERM={wa:'reports.view',daily:'reports.view',pos:'sales.create',sales:'sales.create',shifts:'shifts.manage',products:'products.view',categories:'categories.edit',units:'units.edit',warehouses:'warehouses.edit',stock:'inventory.manage',customers:'debts.manage',suppliers:'suppliers.edit',purchases:'purchases.create',expenses:'expenses.manage',drawings:'drawings.manage',reports:'reports.view',users:'users.manage',audit:'audit.view',sync:'sync.manage',backup:'backup.manage',einvoice:'reports.view',settings:'settings.edit'};
+const navOk=k=>!NAVPERM[k]||Auth.can(NAVPERM[k]);
+const NAV_ICON={wa:'💬',daily:'📅',drawings:'🏧',dashboard:'📊',pos:'🛒',sales:'🧾',shifts:'💵',products:'📦',categories:'🗂️',units:'📏',warehouses:'🏬',stock:'📋',customers:'👥',suppliers:'🚚',purchases:'📥',expenses:'💸',reports:'📈',users:'🔐',audit:'📜',sync:'🔄',backup:'💾',einvoice:'🧮',settings:'⚙️'};
+
+const BICO=[['فتح الكاشير','🛒'],['إتمام البيع','✅'],['طباعة','🖨️'],['فاتورة جديدة','🧾'],['+ صنف جديد','➕'],['حفظ','💾'],['بحث','🔍'],['عرض','👁️'],['تعديل','✏️'],['حذف','🗑️'],['مرتجع','↩️'],['إلغاء','✖️'],['تصدير','📤'],['استيراد','📥'],['فتح وردية','🔓'],['إقفال','🔒'],['تسجيل','📝'],['+ مورد','➕'],['+ فاتورة','➕'],['تحميل القائمة','📋'],['دفع كامل','💵']];
+function iconize(el){(el||document).querySelectorAll('button.btn:not([data-ic])').forEach(b=>{b.dataset.ic='1';const t=b.textContent.trim();const m=BICO.find(([k])=>t.startsWith(k));if(m)b.insertAdjacentHTML('afterbegin','<span class="bico">'+m[1]+'</span>')})}
+new MutationObserver(()=>iconize()).observe(document.documentElement,{childList:true,subtree:true});
 let cur='dashboard';
 function setTheme(t){document.documentElement.dataset.theme=t}
+const ADMIN_KEYS=['wa','daily','reports','drawings','expenses','users','audit','backup','settings','sync','einvoice'];
+function navHtml(){const it=nav.filter(([k])=>navOk(k));const a=([k,l])=>`<a class="${cur===k?'on':''}" onclick="go('${k}')"><span class="nico">${NAV_ICON[k]||'•'}</span>${l}</a>`;const adm=it.filter(([k])=>ADMIN_KEYS.includes(k));return it.filter(([k])=>!ADMIN_KEYS.includes(k)).map(a).join('')+(adm.length?'<div class="navsec">🔐 منطقة المدير</div>'+adm.map(a).join(''):'')}
 function shell(title,body,actions=''){
-  return `<div id="app"><button id="menubtn" class="noprint" onclick="document.getElementById('side').classList.toggle('open')">☰ القائمة</button><nav id="side" class="noprint">${logoImg(90)}<h2>${esc(S.shop_name||'المحل')}</h2>${nav.map(([k,l])=>`<a class="${cur===k?'on':''}" onclick="go('${k}')"><span style="display:inline-block;width:22px">${NAV_ICON[k]||'•'}</span>${l}</a>`).join('')}
-  <a onclick="Auth.logout()">تسجيل الخروج (${esc(Auth.user.name)})</a></nav>
+  return `<div id="app"><button id="menubtn" class="noprint" onclick="document.getElementById('side').classList.toggle('open')">☰ القائمة</button><nav id="side" class="noprint">${logoImg(90)}<h2>${esc(S.shop_name||'المحل')}</h2>${navHtml()}
+  <a onclick="Auth.logout()"><span class="nico">🚪</span>تسجيل الخروج (${esc(Auth.user.name)}${Auth.user.role==='owner'?' - المدير الرئيسي':''})</a></nav>
   <main id="main"><div class="top"><h1>${title}</h1><div class="row noprint" style="flex:none">${actions}</div></div>${body}</main></div>`}
 window.go=k=>{cur=k;route()};
 async function guard(fn){try{await fn()}catch(e){console.error(e);toast(e instanceof AppErr?e.message:'حدث خطأ غير متوقع: '+(e.message||e),true)}}
@@ -276,6 +285,7 @@ async function route(){
   try{
     if(!S.setup_done){return renderSetup(root)}
     if(!Auth.user){return renderLogin(root)}
+    if(!navOk(cur)){cur='dashboard';toast('ليس لديك صلاحية لهذه الشاشة',true)}
     const fn=Views[cur]||Views.dashboard;
     root.innerHTML='<div class="empty">جارٍ التحميل...</div>';
     await fn(root);
@@ -287,7 +297,7 @@ function renderSetup(root){
   <label>اسم المحل</label><input id="s_shop" value="الاتش">
   <label>العملة</label><input id="s_cur" value="ج.م">
   <label>الأقسام الرئيسية (قسم في كل سطر، ويمكن تعديلها لاحقًا)</label><textarea id="s_cats" rows="9">${DEFAULT_CATS.join('\n')}</textarea>
-  <h3>حساب صاحب المحل</h3>
+  <h3>حساب المدير الرئيسي (صاحب المحل)</h3><p style="color:var(--muted);font-size:13px;margin:0">ده الحساب الأساسي: بيشوف كل حاجة (الأرباح والجرد والمسحوبات والإعدادات). الموظفين بتضيفهم بعدين بصلاحيات أقل.</p>
   <label>الاسم</label><input id="s_name"><label>اسم المستخدم</label><input id="s_user" autocomplete="off">
   <label>كلمة المرور (٦ أحرف على الأقل)</label><input id="s_pw" type="password"><label>تأكيد كلمة المرور</label><input id="s_pw2" type="password">
   <p style="color:var(--muted);font-size:13px">هيظهر لك كود استرجاع بعد البدء، اكتبه واحتفظ بيه. واعمل نسخة احتياطية من البيانات بشكل دوري.</p>
@@ -318,7 +328,7 @@ function renderLogin(root){
   root.innerHTML=`<div class="login"><div class="card">${logoImg(130)}<h2>${esc(S.shop_name)}</h2><p style="color:var(--muted)">تسجيل الدخول (يعمل بدون إنترنت)</p>
   <label>اسم المستخدم</label><input id="l_u" autocomplete="username"><label>كلمة المرور</label><input id="l_p" type="password" autocomplete="current-password">
   <br><button class="btn" id="l_go" style="width:100%">دخول</button><p style="text-align:center;margin-top:10px"><a href="#" onclick="forgotPw();return false" style="color:var(--pri)">نسيت كلمة المرور؟</a></p></div></div>`;
-  const go=()=>guard(async()=>{await Auth.login($('#l_u').value,$('#l_p').value);cur='dashboard';route()});
+  const go=()=>guard(async()=>{await Auth.login($('#l_u').value,$('#l_p').value);cur=Auth.can('reports.view')?'daily':'dashboard';route()});
   $('#l_go').onclick=go;$('#l_p').onkeydown=e=>{if(e.key==='Enter')go()};$('#l_u').focus();
 }
 
@@ -836,6 +846,9 @@ async cashAdjust(type,amount,reason){Auth.need('cash.manage');amount=needMoney(a
     if(type==='out'&&amount>exp)throw new AppErr(`المبلغ أكبر من النقدية المتوقعة في الدرج (${exp})`);
     await cashMove(t,s,{type:type==='out'?'withdraw':'deposit',method:CASH,amount:type==='out'?-amount:amount,note:reason.trim()});
     t.audit('cash.'+type,'shift',s.id,{amount,reason})})},
+async ownerDraw(amount,note){Auth.need('drawings.manage');amount=needMoney(amount,'المبلغ غير صحيح');pos(amount,'المبلغ لازم يكون أكبر من صفر');
+  return DB.tx(['cash_sessions','cash_movements','audit_logs','sync_queue'],async t=>{const s=await openSessionOf(t,Auth.user.id);
+    await cashMove(t,s,{type:'owner_draw',method:CASH,amount:-amount,note:(note||'').trim()});t.audit('owner.draw','cash',null,{amount,note:(note||'').trim()})})},
 async closeShift(id,actual,notes=''){
   actual=needMoney(actual,'النقدية الفعلية غير صحيحة');
   return DB.tx(['cash_sessions','cash_movements','audit_logs','sync_queue'],async t=>{
@@ -987,7 +1000,7 @@ const AutoBackup={
   async restore(id){const b=await DB.get('backups',id);if(!b)throw new AppErr('النسخة غير موجودة');const d=JSON.parse(b.json);
     await DB.tx(BACKUP_STORES,async t=>{for(const s of BACKUP_STORES){const cur=await t.all(s);for(const x of cur)await t.del(s,x[s==='settings'?'key':'id']);for(const x of d.data[s]||[])await t.put(s,x)}t.audit('backup.restore_internal','system',null,{from:d.exported_at})});await Settings.load()}
 };
-function backupAlert(){
+function backupAlert(){if(!Auth.can("backup.manage"))return "";
   if(S.backup_error)return 'فشل النسخ الاحتياطي التلقائي: '+S.backup_error;
   const days=S.backup_alert_days||3;if(!S.last_backup||Date.now()-Date.parse(S.last_backup)>days*864e5)return `لم تُصدّر نسخة احتياطية خارج الجهاز منذ ${S.last_backup?'أكثر من '+days+' أيام':'البداية'}. صدّر نسخة واحفظها على فلاشة.`;return ''}
 
@@ -1006,7 +1019,7 @@ const Rep={
     const cogs=r2(c.sales_r.reduce((a,s)=>a+s.items.reduce((x,i)=>x+i.cogs,0),0)-c.ret_r.reduce((a,r)=>a+r.items.reduce((x,i)=>x+i.cogs,0),0));
     const disc=r2(c.sales_r.reduce((a,b)=>a+b.discount_total,0));
     const exp=r2(c.expenses.filter(e=>e.status==='active'&&c.inR(e.date+'T12:00:00')).reduce((a,b)=>a+b.amount,0));
-    const net=r2(gross-ret);return {gross,ret,net,disc,cogs,gp:r2(net-cogs),exp,np:r2(net-cogs-exp)}},
+    const draw=r2(-(c.cash_movements||[]).filter(m=>m.type==='owner_draw'&&c.inR(m.ts)).reduce((a,b)=>a+b.amount,0));const net=r2(gross-ret);return {gross,ret,net,disc,cogs,gp:r2(net-cogs),exp,draw,np:r2(net-cogs-exp)}},
   stockMap(c){const m={};c.stock_movements.forEach(x=>{const k=x.product_id;m[k]=m[k]||{total:0,by:{}};m[k].total=r3(m[k].total+x.qty_base);m[k].by[x.warehouse_id]=r3((m[k].by[x.warehouse_id]||0)+x.qty_base)});return m},
   grp(rows,keyf,init,add){const m=new Map();rows.forEach(r=>{const k=keyf(r);if(!m.has(k))m.set(k,init(k));add(m.get(k),r)});return [...m.values()]},
   list:[
@@ -1024,7 +1037,7 @@ const Rep={
    {id:'by_employee',n:6,title:'المبيعات حسب الموظف',run(c){const rows=Rep.grp(c.sales_r,s=>s.user_name,k=>({user:k,count:0,total:0}),(o,s)=>{o.count++;o.total=r2(o.total+s.total)});return {cols:[['user','الموظف'],['count','عدد الفواتير','num'],['total','الإجمالي (قبل المرتجع)','money']],rows,sum:['count','total']}}},
    {id:'by_payment',n:7,title:'المبيعات حسب طريقة الدفع',run(c){const m={};c.sales_r.forEach(s=>s.payments.forEach(p=>{m[p.method]=r2((m[p.method]||0)+p.amount)}));const cr=r2(c.sales_r.reduce((a,b)=>a+b.remaining,0));if(cr>0)m['آجل (مديونية)']=cr;
      return {cols:[['method','طريقة الدفع'],['amount','المبلغ','money']],rows:Object.entries(m).map(([method,amount])=>({method,amount})),sum:['amount']}}},
-   {id:'profit',n:8,title:'الأرباح التقديرية',run(c){const p=Rep.profit(c);return {cols:[['k','البند'],['v','القيمة','money']],rows:[['إجمالي المبيعات (بعد الخصم)',p.gross],['(-) المرتجعات',p.ret],['صافي المبيعات',p.net],['(-) تكلفة البضاعة المباعة (متوسط مرجح)',p.cogs],['مجمل الربح',p.gp],['(-) المصروفات التشغيلية',p.exp],['صافي الربح التقديري',p.np]].map(([k,v])=>({k,v})),note:`خصومات مُنحت: ${p.disc}. المحصل من مديونيات قديمة لا يُحسب مبيعات، وشراء البضاعة لا يُحسب مصروفًا. الربح تقديري.`}}},
+   {id:'profit',n:8,title:'الأرباح التقديرية',run(c){const p=Rep.profit(c);return {cols:[['k','البند'],['v','القيمة','money']],rows:[['إجمالي المبيعات (بعد الخصم)',p.gross],['(-) المرتجعات',p.ret],['صافي المبيعات',p.net],['(-) تكلفة البضاعة المباعة (متوسط مرجح)',p.cogs],['مجمل الربح',p.gp],['(-) المصروفات التشغيلية',p.exp],['صافي الربح التقديري',p.np],['(-) مسحوبات المالك (ليست مصروف)',p.draw],['المتبقي بعد المسحوبات',r2(p.np-p.draw)]].map(([k,v])=>({k,v})),note:`خصومات مُنحت: ${p.disc}. المحصل من مديونيات قديمة لا يُحسب مبيعات، وشراء البضاعة لا يُحسب مصروفًا. الربح تقديري.`}}},
    {id:'purchases',n:9,title:'إجمالي المشتريات',run(c){const rows=c.purchases.filter(p=>p.status==='approved'&&c.inR(p.approved_at||p.ts)).map(p=>({no:p.no,ts:p.ts,sup:(c.suppliers.find(s=>s.id===p.supplier_id)||{}).name||'نقدي',goods:p.goods_total,extra:p.extra,paid:p.paid,remaining:p.remaining})).sort((a,b)=>b.ts.localeCompare(a.ts));
      return {cols:[['no','الفاتورة'],['ts','التاريخ','dt'],['sup','المورد'],['goods','قيمة البضاعة','money'],['extra','مصروفات مرتبطة','money'],['paid','المدفوع','money'],['remaining','المتبقي','money']],rows,sum:['goods','extra','paid','remaining']}}},
    {id:'expenses',n:10,title:'المصروفات',run(c){const rows=c.expenses.filter(e=>e.status==='active'&&c.inR(e.date+'T12:00:00')).sort((a,b)=>b.date.localeCompare(a.date));
@@ -1044,7 +1057,7 @@ const Rep={
      const rows=c.customers.map(x=>({name:x.name,phone:x.phone,bal:b[x.id]||0,last:last[x.id]||''})).filter(r=>r.bal!==0).sort((a,b)=>b.bal-a.bal);return {cols:[['name','العميل'],['phone','الهاتف'],['bal','الرصيد','money'],['last','آخر تعامل','dt']],rows,sum:['bal']}}},
    {id:'sup_debts',n:17,title:'مديونيات الموردين',noDate:true,run(c){const b={};c.supplier_tx.forEach(x=>b[x.supplier_id]=r2((b[x.supplier_id]||0)+x.amount));
      const rows=c.suppliers.map(x=>({name:x.name,phone:x.phone,bal:b[x.id]||0})).filter(r=>r.bal!==0).sort((a,b)=>b.bal-a.bal);return {cols:[['name','المورد'],['phone','الهاتف'],['bal','المستحق','money']],rows,sum:['bal']}}},
-   {id:'cash',n:18,title:'النقدية (حركات الصندوق)',run(c){const T={sale:'بيع',collection:'تحصيل مديونية',expense:'مصروف',supplier_payment:'دفع لمورد',purchase_expense:'مصروف شراء',sale_return:'مرتجع بيع',purchase_return:'مرتجع شراء',withdraw:'سحب',deposit:'إضافة',sale_cancel:'إلغاء بيع',expense_cancel:'إلغاء مصروف'};
+   {id:'cash',n:18,title:'النقدية (حركات الصندوق)',run(c){const T={sale:'بيع',collection:'تحصيل مديونية',expense:'مصروف',supplier_payment:'دفع لمورد',purchase_expense:'مصروف شراء',sale_return:'مرتجع بيع',purchase_return:'مرتجع شراء',withdraw:'سحب',owner_draw:'مسحوبات المالك',deposit:'إضافة',sale_cancel:'إلغاء بيع',expense_cancel:'إلغاء مصروف'};
      const rows=c.cash_movements.filter(m=>c.inR(m.ts)).sort((a,b)=>b.ts.localeCompare(a.ts)).map(m=>({ts:m.ts,type:T[m.type]||m.type,method:m.method,amount:m.amount,ref:m.ref_no||'',user:m.user_name,note:m.note||''}));
      return {cols:[['ts','الوقت','dt'],['type','النوع'],['method','الطريقة'],['amount','المبلغ','money'],['ref','المرجع'],['user','المستخدم'],['note','ملاحظة']],rows,sum:['amount']}}},
    {id:'shifts',n:19,title:'الورديات',run(c){const rows=c.cash_sessions.filter(s=>c.inR(s.opened_at)).sort((a,b)=>b.opened_at.localeCompare(a.opened_at)).map(s=>({no:s.no,user:s.user_name,open:s.opened_at,close:s.closed_at||'',st:s.status==='open'?'مفتوحة':'مقفلة',opening:s.opening,expected:s.expected??'',actual:s.actual??'',diff:s.diff??''}));
@@ -1056,7 +1069,7 @@ const Rep={
      let run=0;const all=c.stock_movements.filter(m=>m.product_id===pid).sort((a,b)=>a.ts.localeCompare(b.ts)).map(m=>{run=r3(run+m.qty_base);return {ts:m.ts,type:T[m.type]||m.type,wh:c.wh[m.warehouse_id]||'',inq:m.qty_base>0?m.qty_base:'',outq:m.qty_base<0?-m.qty_base:'',bal:run,ref:m.ref||'',user:m.user_name||''}});
      return {cols:[['ts','الوقت','dt'],['type','الحركة'],['wh','المخزن'],['inq','وارد','num'],['outq','صادر','num'],['bal','الرصيد','num'],['ref','المرجع'],['user','المستخدم']],rows:all.filter(r=>c.inR(r.ts)).reverse()}}},
    {id:'rev_exp',n:23,title:'إجمالي الإيرادات والمصروفات',run(c){const p=Rep.profit(c);const pur=r2(c.purchases.filter(x=>x.status==='approved'&&c.inR(x.approved_at||x.ts)).reduce((a,b)=>a+b.goods_total,0));
-     return {cols:[['k','البند'],['v','القيمة','money']],rows:[['صافي المبيعات',p.net],['المصروفات التشغيلية',p.exp],['مشتريات الفترة (حركة بضاعة وليست مصروفًا)',pur]].map(([k,v])=>({k,v}))}}},
+     return {cols:[['k','البند'],['v','القيمة','money']],rows:[['صافي المبيعات',p.net],['المصروفات التشغيلية',p.exp],['مسحوبات المالك',p.draw],['مشتريات الفترة (حركة بضاعة وليست مصروفًا)',pur]].map(([k,v])=>({k,v}))}}},
    {id:'net_profit',n:24,title:'صافي الربح التقديري',run(c){return Rep.list.find(x=>x.id==='profit').run(c)}}
   ],
   price_history(c,pid){const rows=[];c.purchases.filter(p=>p.status==='approved').forEach(p=>p.items.filter(i=>i.product_id===pid).forEach(i=>rows.push({ts:p.approved_at||p.ts,sup:(c.suppliers.find(s=>s.id===p.supplier_id)||{}).name||'نقدي',unit:i.unit_name,cost:i.unit_cost,cpb:i.cost_per_base,no:p.no})));return rows.sort((a,b)=>b.ts.localeCompare(a.ts))},
@@ -1097,6 +1110,8 @@ Views.dashboard=async root=>{
   const low=Rep.list.find(x=>x.id==='low_stock').run(c).rows;const pend=(await Sync.pending()).length;const sh=await Ops.currentShift();
   const k=(l,v,col)=>`<div class="card"><div>${l}</div><div class="stat" style="${col?'color:'+col:''}">${v}</div></div>`;
   const __np=(await DB.all('products')).length;const guide=__np?'':`<div class="card" style="border:2px solid var(--pri)"><h3>ابدأ من هنا</h3><ol style="line-height:2;margin:0"><li>من «الأصناف»: أضف أول صنف، أو دوس «تحميل القائمة الأولية»، أو استورد ملف Excel.</li><li>من «المشتريات» أو «المخزون والجرد»: سجل الرصيد اللي عندك.</li><li>من «الوردية والنقدية»: افتح وردية.</li><li>من «الكاشير»: ابدأ البيع.</li></ol></div>`;
+  const full=Auth.can('reports.view');const mine=c.sales_r.filter(x=>x.user_id===Auth.user.id);
+  if(!full){root.innerHTML=shell('لوحة التحكم',`${guide}<div class="grid">${k('عدد فواتيري اليوم',mine.length)}${k('الوردية',sh?'مفتوحة':'مغلقة',sh?'':'var(--danger)')}</div><div class="card"><h3>آخر فواتيري</h3>${tbl([['no','الفاتورة'],['ts','الوقت','dt'],['customer_name','العميل'],['total','الإجمالي','money']],mine.slice(-8).reverse(),'لا توجد مبيعات اليوم')}</div>`,Auth.can('sales.create')?`<button class="btn" onclick="go('pos')">فتح الكاشير</button>`:'');return}
   root.innerHTML=shell('لوحة التحكم',`${guide}<div class="grid">${k('مبيعات اليوم',money(pt.net))}${k('عدد فواتير اليوم',c.sales_r.length)}${k('مصروفات اليوم',money(pt.exp))}${k('ربح اليوم التقديري',money(pt.np))}
   ${k('ربح الشهر التقديري',money(pm.np))}${k('مديونيات العملاء',money(cd),'var(--warn)')}${k('مستحق للموردين',money(sd),'var(--warn)')}${k('أصناف ناقصة',low.length,'var(--warn)')}${k('عمليات لم تُزامن',pend)}${k('الوردية',sh?'مفتوحة':'مغلقة',sh?'':'var(--danger)')}</div>
   <div class="card"><h3>الأصناف الناقصة</h3>${tbl([['name','الصنف'],['qty','الرصيد','num'],['min','الحد الأدنى','num']],low.slice(0,10),'لا توجد أصناف ناقصة')}</div>
@@ -1160,8 +1175,48 @@ window.posCheckout=()=>guard(async()=>{
   const pm=payMethods();const payments=pm.map(m=>({method:m,amount:num(POS.pays[m])||0})).filter(x=>x.amount>0);
   const sale=await Ops.createSale({cart:POS.cart,customer_id:POS.customer_id||null,payments,inv_discount:num(POS.disc)||0,warehouse_id:POS.meta.wh.id});
   POS.cart=[];POS.pays={};POS.disc=0;POS.customer_id='';POS.meta=await posMeta();
-  openModal(`<h3>تم البيع ✔ ${esc(sale.no)}</h3><div style="max-height:50vh;overflow:auto;border:1px solid var(--bd);padding:8px;border-radius:8px">${receiptHtml(sale)}</div><br><div class="row"><button class="btn" onclick="printSale('${sale.id}')">طباعة الفاتورة</button><button class="btn sec" onclick="closeModal();go('pos')">فاتورة جديدة</button></div>`);
+  openModal(`<h3>تم البيع ✔ ${esc(sale.no)}</h3><div style="max-height:50vh;overflow:auto;border:1px solid var(--bd);padding:8px;border-radius:8px">${receiptHtml(sale)}</div><br><div class="row"><button class="btn" onclick="printSale('${sale.id}')">طباعة الفاتورة</button><button class="btn sec" onclick="waSend('${sale.id}')"><span class="bico">💬</span>إرسال واتساب</button><button class="btn sec" onclick="closeModal();go('pos')">فاتورة جديدة</button></div>`);
   window.__lastSale=sale});
+
+/* ===== إرسال الفاتورة PDF على واتساب (مجاني، من غير API) ===== */
+async function htmlToPdf(bodyHtml,W=360){
+  const css=`direction:rtl;font:14px Tahoma,Arial,sans-serif;color:#000;background:#fff;padding:12px;width:${W}px;box-sizing:border-box`;
+  const host=document.createElement('div');host.style.cssText='position:fixed;left:-9999px;top:0;'+css;host.innerHTML=bodyHtml;document.body.appendChild(host);
+  const H=Math.ceil(host.scrollHeight)+4;const inner=new XMLSerializer().serializeToString(host);host.remove();
+  const style='h2,h3{text-align:center;margin:4px 0}table{width:100%;border-collapse:collapse}th,td{border-bottom:1px dashed #888;padding:3px 2px;text-align:right}.c{text-align:center}.tot td{font-weight:bold;border-top:1px solid #000}.m{display:flex;justify-content:space-between}';
+  const body=inner.replace(/^<div[^>]*>/,'').replace(/<\/div>$/,'');
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="${css}"><style>${style}</style>${body}</div></foreignObject></svg>`;
+  const img=new Image();await new Promise((ok,no)=>{img.onload=ok;img.onerror=()=>no(new Error('تعذر تجهيز الفاتورة'));img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)});
+  const k=2,cv=document.createElement('canvas');cv.width=W*k;cv.height=H*k;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.drawImage(img,0,0,cv.width,cv.height);
+  const jpg=Uint8Array.from(atob(cv.toDataURL('image/jpeg',0.92).split(',')[1]),c=>c.charCodeAt(0));
+  return makePdf(jpg,cv.width,cv.height,W*0.75,H*0.75)}
+function makePdf(jpg,pw,ph,wpt,hpt){
+  const enc=new TextEncoder();const parts=[];let len=0;const offs=[];
+  const add=b=>{if(typeof b==='string')b=enc.encode(b);parts.push(b);len+=b.length};
+  add('%PDF-1.4\n');
+  const obj=(n,body)=>{offs[n]=len;add(`${n} 0 obj\n`);add(body);add('\nendobj\n')};
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${wpt.toFixed(2)} ${hpt.toFixed(2)}] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>`);
+  const cs=`q ${wpt.toFixed(2)} 0 0 ${hpt.toFixed(2)} 0 0 cm /Im0 Do Q`;obj(4,`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`);
+  offs[5]=len;add(`5 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pw} /Height ${ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`);add(jpg);add('\nendstream\nendobj\n');
+  const x=len;add('xref\n0 6\n0000000000 65535 f \n');for(let i=1;i<=5;i++)add(String(offs[i]).padStart(10,'0')+' 00000 n \n');
+  add(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${x}\n%%EOF`);
+  const out=new Uint8Array(len);let o=0;parts.forEach(p=>{out.set(p,o);o+=p.length});return out}
+function waNum(raw){let d=String(raw||'').replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632)).replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.startsWith('0'))d='20'+d.slice(1);return d}
+window.waSend=id=>guard(async()=>{const s=await DB.get('sales',id);let ph='';if(s.customer_id){const c=await DB.get('customers',s.customer_id);ph=c?.phone||''}
+  const nm=s.customer_id?s.customer_name:'';
+  openModal(`<h3>💬 إرسال الفاتورة على واتساب</h3><label>رقم واتساب العميل</label><input id="wa_n" inputmode="tel" placeholder="01012345678" value="${esc(ph)}"><label>اسم العميل (اختياري)</label><input id="wa_nm" value="${esc(nm)}">
+  <p style="color:var(--muted)">هيتنزل ملف PDF للفاتورة وبعدها يفتح واتساب على رقم العميل. ارفق الملف في المحادثة وابعت.</p><div class="row"><button class="btn" id="wa_go">تنزيل PDF وفتح واتساب</button><button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
+  D('wa_go').onclick=()=>guard(async()=>{const num=waNum(D('wa_n').value);if(num.length<10||num.length>15)throw new AppErr('رقم الواتساب غير صحيح');
+    const ref=S.public_ref!==false&&s.pref?s.pref:s.no;const pdf=await htmlToPdf(receiptHtml(s));
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'}));a.download='invoice-'+ref+'.pdf';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
+    const list=(S.wa_contacts||[]).slice();let c=list.find(x=>x.phone===num);if(!c){c={phone:num,name:'',count:0};list.push(c)}
+    if(D('wa_nm').value.trim())c.name=D('wa_nm').value.trim();c.last_invoice=ref;c.last_ts=now();c.count=(c.count||0)+1;await Settings.set('wa_contacts',list);
+    const msg=`أهلا بيك${c.name?' يا '+c.name:''}، دي فاتورتك من ${S.shop_name||'المحل'} رقم ${ref}. شكرا لتعاملك معانا.`;
+    closeModal();toast('اتنزل ملف PDF. ارفقه في المحادثة اللي اتفتحت');window.open('https://wa.me/'+num+'?text='+encodeURIComponent(msg),'_blank')})});
+Views.wa=async root=>{Auth.need('reports.view');const l=(S.wa_contacts||[]).slice().sort((a,b)=>(b.last_ts||'').localeCompare(a.last_ts||''));
+  root.innerHTML=shell('أرقام واتساب العملاء',`<div class="card"><p style="color:var(--muted)">كل رقم بتبعت عليه فاتورة بيتسجل هنا تلقائي، ومحفوظ على الجهاز مع باقي البيانات (ويدخل في النسخ الاحتياطي).</p>${tbl([['name','الاسم'],['phone','الرقم'],['last_invoice','آخر فاتورة'],['last_ts','آخر إرسال','dt'],['count','عدد الفواتير','num']],l,'لسه مفيش أرقام')}<div class="row" style="margin-top:8px"><button class="btn sec" id="wa_x">تصدير CSV</button></div></div>`);
+  D('wa_x').onclick=()=>{const csv='\ufeffالاسم,الرقم,آخر فاتورة,عدد الفواتير\n'+l.map(x=>[x.name||'',x.phone,x.last_invoice||'',x.count||0].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='whatsapp-customers.csv';a.click()}};
 window.printSale=id=>guard(async()=>{const s=await DB.get('sales',id);printDoc('فاتورة '+s.no,receiptHtml(s))});
 window.posHold=()=>guard(async()=>{if(!POS.cart.length)throw new AppErr('السلة فاضية');await Ops.hold(POS.cart,POS.customer_id,'');POS.cart=[];POS.pays={};POS.disc=0;POS.customer_id='';toast('تم تعليق الفاتورة');posCart()});
 window.posHeld=()=>guard(async()=>{const l=await Ops.heldList();openModal(`<h3>الفواتير المعلقة</h3>${l.length?`<table><tr><th>الوقت</th><th>البنود</th><th></th></tr>${l.map(h=>`<tr><td>${fdt(h.ts)}</td><td>${h.cart.length} بند</td><td><button class="btn sm" onclick="posResume('${h.id}')">استكمال</button> <button class="btn sm danger" onclick="posDropHeld('${h.id}')">حذف</button></td></tr>`).join('')}</table>`:'<div class="empty">لا توجد فواتير معلقة</div>'}<br><button class="btn sec" onclick="closeModal()">إغلاق</button>`)});
@@ -1171,17 +1226,17 @@ window.posDropHeld=id=>guard(async()=>{await Ops.dropHeld(id);posHeld()});
 /* ================= فواتير البيع ================= */
 let sFilter={q:'',from:'',to:''};
 Views.sales=async root=>{
-  let ss=(await DB.all('sales')).sort((a,b)=>b.ts.localeCompare(a.ts));
+  let ss=(await DB.all('sales')).sort((a,b)=>b.ts.localeCompare(a.ts));if(!Auth.can('reports.view'))ss=ss.filter(x=>x.user_id===Auth.user.id);
   const q=sFilter.q.trim();if(q)ss=ss.filter(s=>s.no.includes(q)||s.customer_name.includes(q)||(s.pref||'').toLowerCase().includes(q.toLowerCase()));
   if(sFilter.from)ss=ss.filter(s=>s.ts.slice(0,10)>=sFilter.from);if(sFilter.to)ss=ss.filter(s=>s.ts.slice(0,10)<=sFilter.to);
   root.innerHTML=shell('فواتير البيع',`<div class="card noprint"><div class="row"><input id="sq" placeholder="رقم الفاتورة أو الكود المطبوع أو اسم العميل" value="${esc(sFilter.q)}"><input type="date" id="sf" value="${sFilter.from}"><input type="date" id="st" value="${sFilter.to}"><button class="btn" id="sgo">بحث</button></div></div>
   <div class="card">${tbl([['no','الفاتورة'],['ts','الوقت','dt'],['customer_name','العميل'],['user_name','الكاشير'],['total','الإجمالي','money'],['remaining','المتبقي','money'],['st','الحالة','html'],['a','','html']],ss.slice(0,200).map(s=>({...s,st:s.status==='cancelled'?'<span class="tag off">ملغاة</span>':'<span class="tag ok">مكتملة</span>',a:`<button class="btn sm sec" onclick="saleView('${s.id}')">عرض</button>`})),'لا توجد فواتير')}</div>`);
   D('sgo').onclick=()=>{sFilter={q:D('sq').value,from:D('sf').value,to:D('st').value};route()};
 };
-window.saleView=id=>guard(async()=>{const s=await DB.get('sales',id);const rets=await Ops.returnsOfSale(id);
+window.saleView=id=>guard(async()=>{const s=await DB.get('sales',id);if(!Auth.can('reports.view')&&s.user_id!==Auth.user.id)throw new AppErr('ليس لديك صلاحية لهذه الفاتورة');const rets=await Ops.returnsOfSale(id);
   openModal(`<h3>فاتورة ${esc(s.no)} ${s.status==='cancelled'?'<span class="tag off">ملغاة: '+esc(s.cancel_reason)+'</span>':''}</h3><div style="border:1px solid var(--bd);padding:8px;border-radius:8px;max-height:45vh;overflow:auto">${receiptHtml(s)}</div>
   ${rets.length?`<p>مرتجعات: ${rets.map(r=>esc(r.no)+' ('+money(r.total)+')').join('، ')}</p>`:''}
-  <br><div class="row"><button class="btn" onclick="printSale('${s.id}')">طباعة</button>${s.status==='completed'&&Auth.can('returns.create')?`<button class="btn sec" onclick="saleReturn('${s.id}')">مرتجع</button>`:''}${s.status==='completed'&&Auth.can('sales.cancel')?`<button class="btn danger" onclick="saleCancel('${s.id}')">إلغاء الفاتورة</button>`:''}<button class="btn sec" onclick="closeModal()">إغلاق</button></div>`)});
+  <br><div class="row"><button class="btn" onclick="printSale('${s.id}')">طباعة</button><button class="btn sec" onclick="waSend('${s.id}')"><span class="bico">💬</span>إرسال واتساب</button>${s.status==='completed'&&Auth.can('returns.create')?`<button class="btn sec" onclick="saleReturn('${s.id}')">مرتجع</button>`:''}${s.status==='completed'&&Auth.can('sales.cancel')?`<button class="btn danger" onclick="saleCancel('${s.id}')">إلغاء الفاتورة</button>`:''}<button class="btn sec" onclick="closeModal()">إغلاق</button></div>`)});
 window.saleCancel=id=>{openModal(`<h3>إلغاء الفاتورة</h3><label>سبب الإلغاء (مطلوب)</label><input id="cr"><br><div class="row"><button class="btn danger" id="cgo">تأكيد الإلغاء</button><button class="btn sec" onclick="closeModal()">رجوع</button></div>`);D('cgo').onclick=()=>guard(async()=>{await Ops.cancelSale(id,D('cr').value);closeModal();toast('تم إلغاء الفاتورة');route()})};
 window.saleReturn=id=>guard(async()=>{const s=await DB.get('sales',id);const prev=await Ops.returnsOfSale(id);const done={};prev.forEach(r=>r.items.forEach(i=>done[i.idx]=r3((done[i.idx]||0)+i.qty)));
   openModal(`<h3>مرتجع من فاتورة ${esc(s.no)}</h3><table><tr><th>الصنف</th><th>المباع</th><th>سبق إرجاعه</th><th>كمية المرتجع</th></tr>${s.items.map((i,k)=>`<tr><td>${esc(i.name)}</td><td>${i.qty} ${esc(i.unit_name)}</td><td>${done[k]||0}</td><td><input type="number" step="any" min="0" class="rq" data-i="${k}" style="width:90px"></td></tr>`).join('')}</table>
@@ -1192,24 +1247,24 @@ window.saleReturn=id=>guard(async()=>{const s=await DB.get('sales',id);const pre
 /* ================= الوردية والنقدية ================= */
 Views.shifts=async root=>{
   const sh=await Ops.currentShift();const sm=sh?await Ops.shiftSummary(sh.id):null;
-  const all=(await DB.all('cash_sessions')).sort((a,b)=>b.opened_at.localeCompare(a.opened_at)).slice(0,50);
-  const TT={sale:'مبيعات',collection:'تحصيل مديونيات',expense:'مصروفات',supplier_payment:'دفع لموردين',purchase_expense:'مصروفات شراء',sale_return:'مرتجعات بيع',purchase_return:'مرتجعات شراء',withdraw:'سحب من الدرج',deposit:'إضافة للدرج',sale_cancel:'إلغاء مبيعات',expense_cancel:'إلغاء مصروف'};
-  root.innerHTML=shell('الوردية والنقدية',`<div class="card">${sh?`<h3>وردية ${esc(sh.no)} مفتوحة منذ ${fdt(sh.opened_at)}</h3><div class="grid"><div>الرصيد الافتتاحي<div class="stat">${money(sh.opening)}</div></div><div>النقدية المتوقعة الآن<div class="stat">${money(sm.expected)}</div></div></div>
-   ${tbl([['t','البند'],['v','القيمة','money']],Object.entries(sm.by_type).map(([k,v])=>({t:TT[k]||k,v})),'لا توجد حركات بعد')}
-   ${Object.keys(sm.non_cash).length?`<p>وسائل دفع أخرى: ${Object.entries(sm.non_cash).map(([k,v])=>esc(k)+' '+money(v)).join('، ')}</p>`:''}
+  const blind=!Auth.can('reports.view');const all=(await DB.all('cash_sessions')).filter(x=>!blind||x.user_id===Auth.user.id).sort((a,b)=>b.opened_at.localeCompare(a.opened_at)).slice(0,50);
+  const TT={sale:'مبيعات',collection:'تحصيل مديونيات',expense:'مصروفات',supplier_payment:'دفع لموردين',purchase_expense:'مصروفات شراء',sale_return:'مرتجعات بيع',purchase_return:'مرتجعات شراء',withdraw:'سحب من الدرج',owner_draw:'مسحوبات المالك',deposit:'إضافة للدرج',sale_cancel:'إلغاء مبيعات',expense_cancel:'إلغاء مصروف'};
+  root.innerHTML=shell('الوردية والنقدية',`<div class="card">${sh?`<h3>وردية ${esc(sh.no)} مفتوحة منذ ${fdt(sh.opened_at)}</h3><div class="grid"><div>الرصيد الافتتاحي<div class="stat">${money(sh.opening)}</div></div>${blind?'':`<div>النقدية المتوقعة الآن<div class="stat">${money(sm.expected)}</div></div>`}</div>
+   ${blind?'<p style="color:var(--muted)">أرقام النقدية بتظهر لصاحب المحل. اعدّ الدرج عند الإقفال واكتب المبلغ.</p>':tbl([['t','البند'],['v','القيمة','money']],Object.entries(sm.by_type).map(([k,v])=>({t:TT[k]||k,v})),'لا توجد حركات بعد')}
+   ${!blind&&Object.keys(sm.non_cash).length?`<p>وسائل دفع أخرى: ${Object.entries(sm.non_cash).map(([k,v])=>esc(k)+' '+money(v)).join('، ')}</p>`:''}
    <div class="row" style="margin-top:10px"><button class="btn sec" onclick="cashAdj('in')">+ إضافة نقدية للدرج</button><button class="btn sec" onclick="cashAdj('out')">− سحب من الدرج</button><button class="btn danger" onclick="shiftClose('${sh.id}')">إقفال الوردية</button></div>`:
    `<h3>لا توجد وردية مفتوحة</h3><label>الرصيد الافتتاحي للدرج</label><input id="so" type="number" step="any" min="0" value="0" style="max-width:240px"><br><button class="btn" id="sgo">فتح وردية</button>`}</div>
-  <div class="card"><h3>الورديات السابقة</h3>${tbl([['no','الوردية'],['user_name','الموظف'],['opened_at','فتح','dt'],['closed_at','إقفال','dt'],['opening','افتتاحي','money'],['expected','المتوقع','money'],['actual','الفعلي','money'],['diff','الفرق','money'],['a','','html']],all.map(s=>({...s,a:`<button class="btn sm sec" onclick="shiftReport('${s.id}')">تقرير</button>`})),'لا توجد ورديات')}</div>`);
+  <div class="card"><h3>الورديات السابقة</h3>${tbl(blind?[['no','الوردية'],['opened_at','فتح','dt'],['closed_at','إقفال','dt']]:[['no','الوردية'],['user_name','الموظف'],['opened_at','فتح','dt'],['closed_at','إقفال','dt'],['opening','افتتاحي','money'],['expected','المتوقع','money'],['actual','الفعلي','money'],['diff','الفرق','money'],['a','','html']],all.map(s=>({...s,a:`<button class="btn sm sec" onclick="shiftReport('${s.id}')">تقرير</button>`})),'لا توجد ورديات')}</div>`);
   if(!sh)D('sgo').onclick=()=>guard(async()=>{await Ops.openShift(num(D('so').value||0));toast('تم فتح الوردية');route()});
 };
 window.cashAdj=type=>{openModal(`<h3>${type==='in'?'إضافة نقدية للدرج':'سحب نقدية من الدرج'}</h3><label>المبلغ</label><input id="ca" type="number" step="any" min="0"><label>السبب (مطلوب)</label><input id="cr"><br><div class="row"><button class="btn" id="cgo">تأكيد</button><button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
   D('cgo').onclick=()=>guard(async()=>{await Ops.cashAdjust(type,num(D('ca').value),D('cr').value);closeModal();toast('تم التسجيل');route()})};
 window.shiftClose=id=>guard(async()=>{const sm=await Ops.shiftSummary(id);
-  openModal(`<h3>إقفال الوردية</h3><p>النقدية المتوقعة: <b>${money(sm.expected)}</b></p><label>النقدية الفعلية في الدرج</label><input id="ac" type="number" step="any" min="0"><label>ملاحظات</label><input id="cn"><br><div class="row"><button class="btn danger" id="cgo">إقفال نهائي</button><button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
+  openModal(`<h3>إقفال الوردية</h3>${Auth.can('reports.view')?`<p>النقدية المتوقعة: <b>${money(sm.expected)}</b></p>`:'<p>اعدّ النقدية في الدرج واكتب المبلغ.</p>'}<label>النقدية الفعلية في الدرج</label><input id="ac" type="number" step="any" min="0"><label>ملاحظات</label><input id="cn"><br><div class="row"><button class="btn danger" id="cgo">إقفال نهائي</button><button class="btn sec" onclick="closeModal()">إلغاء</button></div>`);
   D('cgo').onclick=()=>guard(async()=>{if(D('ac').value==='')throw new AppErr('أدخل النقدية الفعلية');if(!await confirmBox('بعد الإقفال لا يمكن إعادة فتح الوردية. متأكد؟'))return;
-    const s=await Ops.closeShift(id,num(D('ac').value),D('cn').value);closeModal();toast(s.diff===0?'تم الإقفال والدرج مطابق':`تم الإقفال. ${s.diff>0?'زيادة':'عجز'} ${money(Math.abs(s.diff))}`);shiftReport(id)})});
-window.shiftReport=id=>guard(async()=>{const sm=await Ops.shiftSummary(id);const s=sm.session;
-  const TT={sale:'مبيعات',collection:'تحصيل مديونيات',expense:'مصروفات',supplier_payment:'دفع لموردين',purchase_expense:'مصروفات شراء',sale_return:'مرتجعات بيع',purchase_return:'مرتجعات شراء',withdraw:'سحب',deposit:'إضافة',sale_cancel:'إلغاء مبيعات',expense_cancel:'إلغاء مصروف'};
+    const s=await Ops.closeShift(id,num(D('ac').value),D('cn').value);closeModal();if(!Auth.can('reports.view')){toast('تم إقفال الوردية');route();return}toast(s.diff===0?'تم الإقفال والدرج مطابق':`تم الإقفال. ${s.diff>0?'زيادة':'عجز'} ${money(Math.abs(s.diff))}`);shiftReport(id)})});
+window.shiftReport=id=>guard(async()=>{Auth.need('reports.view');const sm=await Ops.shiftSummary(id);const s=sm.session;
+  const TT={sale:'مبيعات',collection:'تحصيل مديونيات',expense:'مصروفات',supplier_payment:'دفع لموردين',purchase_expense:'مصروفات شراء',sale_return:'مرتجعات بيع',purchase_return:'مرتجعات شراء',withdraw:'سحب',owner_draw:'مسحوبات المالك',deposit:'إضافة',sale_cancel:'إلغاء مبيعات',expense_cancel:'إلغاء مصروف'};
   const sales=(await DB.all('sales')).filter(x=>x.session_id===id&&x.status==='completed');
   const html=docHtml('تقرير وردية '+s.no,[`الموظف: ${esc(s.user_name)}`,`الفتح: ${fdt(s.opened_at)}`,s.closed_at?`الإقفال: ${fdt(s.closed_at)} (${esc(s.closed_by)})`:'مفتوحة',`عدد الفواتير: ${sales.length} - إجمالي ${money(sales.reduce((a,b)=>a+b.total,0))}`],[['t','البند'],['v','القيمة','money']],
     [{t:'رصيد افتتاحي',v:s.opening},...Object.entries(sm.by_type).map(([k,v])=>({t:TT[k]||k,v}))],[['النقدية المتوقعة',money(sm.expected)],...(s.status==='closed'?[['النقدية الفعلية',money(s.actual)],['الفرق (عجز/زيادة)',money(s.diff)]]:[]),...(s.close_notes?[['ملاحظات',esc(s.close_notes)]]:[])]);
@@ -1295,6 +1350,33 @@ window.purReturn=id=>guard(async()=>{const p=await DB.get('purchases',id);const 
 
 /* ================= المصروفات ================= */
 let eFilter={from:monthStart(),to:todayStr()};
+let dFrom=null;
+Views.daily=async root=>{
+  Auth.need('reports.view');const day=dFrom||todayStr();
+  const c=await Rep.ctx(day,day);const p=Rep.profit(c);
+  const pay={};c.sales_r.forEach(s=>(s.payments||[]).forEach(x=>pay[x.method]=r2((pay[x.method]||0)+x.amount)));
+  const credit=r2(c.sales_r.reduce((a,s)=>a+(s.remaining||0),0));
+  const items={};c.sales_r.forEach(s=>s.items.forEach(i=>{const o=items[i.name]=items[i.name]||{name:i.name,qty:0,total:0};o.qty=r3(o.qty+i.qty);o.total=r2(o.total+i.line_total)}));
+  const top=Object.values(items).sort((a,b)=>b.total-a.total).slice(0,8);
+  const k=(l,v,col)=>`<div class="card"><div>${l}</div><div class="stat" style="${col?'color:'+col:''}">${v}</div></div>`;
+  root.innerHTML=shell('ملخص اليوم',`<div class="card noprint"><div class="row"><div><label>اليوم</label><input type="date" id="d_d" value="${day}"></div><div style="flex:none;align-self:end"><button class="btn" id="d_go">عرض</button> <button class="btn sec" onclick="window.print()">طباعة</button></div></div></div>
+  <div class="grid">${k('صافي المبيعات',money(p.net))}${k('عدد الفواتير',c.sales_r.length)}${k('المرتجعات',money(p.ret))}${k('مجمل الربح',money(p.gp),'var(--ok,green)')}${k('المصروفات',money(p.exp))}${k('صافي الربح التقديري',money(p.np))}${k('مسحوبات المالك',money(p.draw),'var(--warn)')}${k('المتبقي بعد المسحوبات',money(r2(p.np-p.draw)))}${k('بيع آجل (غير محصل)',money(credit),'var(--warn)')}</div>
+  <div class="card"><h3>طرق الدفع اليوم</h3>${tbl([['m','الطريقة'],['v','المبلغ','money']],Object.entries(pay).map(([m,v])=>({m,v})),'لا توجد مدفوعات')}</div>
+  <div class="card"><h3>أكتر الأصناف مبيعًا</h3>${tbl([['name','الصنف'],['qty','الكمية','num'],['total','القيمة','money']],top,'لا توجد مبيعات')}</div>
+  <div class="card"><h3>فواتير اليوم</h3>${tbl([['no','الفاتورة'],['ts','الوقت','dt'],['customer_name','العميل'],['user_name','الكاشير'],['total','الإجمالي','money']],c.sales_r.slice().reverse(),'لا توجد مبيعات')}</div>
+  <p style="color:var(--muted)">الربح تقديري. الأرقام الداخلية للفواتير محفوظة للمحاسبة.</p>`);
+  D('d_go').onclick=()=>{dFrom=D('d_d').value||todayStr();route()};
+};
+Views.drawings=async root=>{
+  Auth.need('drawings.manage');
+  const all=(await DB.all('cash_movements')).filter(m=>m.type==='owner_draw').sort((a,b)=>b.ts.localeCompare(a.ts));
+  const tot=r2(-all.reduce((a,b)=>a+b.amount,0)),mo=r2(-all.filter(m=>m.ts.slice(0,7)===todayStr().slice(0,7)).reduce((a,b)=>a+b.amount,0));const sh=await Ops.currentShift();
+  root.innerHTML=shell('مسحوبات المالك',`<div class="card noprint"><h3>تسجيل مسحوبات</h3><p style="color:var(--muted)">الفلوس اللي بتاخدها من المحل لنفسك. بتتخصم من النقدية وبتظهر في تقارير الأرباح والنقدية، ومش بتتحسب مصروف. الموظفين مش بيشوفوها.${sh?'':' مفيش وردية مفتوحة، فهتتسجل في النقدية العامة.'}</p>
+  <div class="row"><div><label>المبلغ</label><input id="dw_a" type="number" step="any" min="0"></div><div><label>ملاحظة</label><input id="dw_n"></div><div style="flex:none;align-self:end"><button class="btn" id="dw_go">تسجيل المسحوبات</button></div></div></div>
+  <div class="grid"><div class="card"><div>مسحوبات الشهر</div><div class="stat">${money(mo)}</div></div><div class="card"><div>إجمالي المسحوبات</div><div class="stat">${money(tot)}</div></div></div>
+  <div class="card">${tbl([['ts','الوقت','dt'],['v','المبلغ','money'],['note','ملاحظة']],all.slice(0,100).map(m=>({ts:m.ts,v:-m.amount,note:m.note||''})),'لا توجد مسحوبات')}</div>`);
+  D('dw_go').onclick=()=>guard(async()=>{await Ops.ownerDraw(num(D('dw_a').value),D('dw_n').value);toast('تم تسجيل المسحوبات');route()});
+};
 Views.expenses=async root=>{
   const [cats,all]=await Promise.all([DB.all('expense_categories'),DB.all('expenses')]);
   const list=all.filter(e=>e.date>=eFilter.from&&e.date<=eFilter.to).sort((a,b)=>b.ts.localeCompare(a.ts));const act=list.filter(e=>e.status==='active');
