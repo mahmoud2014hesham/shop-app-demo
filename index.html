@@ -364,7 +364,7 @@ Views.products=async root=>{
    ${list.map(p=>{const t=tot[p.id]||0,low=p.min_stock>0&&t<=p.min_stock;return `<tr><td>${esc(p.code)}</td><td>${esc(p.name)}${(p.units||[]).length?`<br><small style="color:var(--muted)">${p.units.map(u=>esc(um[u.unit_id])+'='+u.factor+' '+esc(um[p.base_unit_id])).join('، ')}</small>`:''}</td><td>${esc(cm[p.category_id]||'-')}</td><td>${esc(p.barcode||'')}</td>${showCost?`<td>${money(p.cost_price)}</td>`:''}<td>${money(p.sale_price)}</td>
    <td>${t} ${esc(um[p.base_unit_id]||'')} ${low?'<span class="tag low">ناقص</span>':''}</td><td><span class="tag ${p.active!==false?'ok':'off'}">${p.active!==false?'فعال':'غير فعال'}</span></td>
    <td class="noprint">${canEdit?`<button class="btn sm sec" onclick="prodEdit('${p.id}')">تعديل</button> <button class="btn sm sec" onclick="prodToggle('${p.id}')">${p.active!==false?'تعطيل':'تفعيل'}</button> <button class="btn sm danger" onclick="prodDel('${p.id}')">حذف</button>`:''}</td></tr>`}).join('')}</table>`:`<div class="empty">${ps.length?'لا توجد نتائج مطابقة':'لا توجد أصناف بعد. أضف أول صنف أو استورد ملف CSV.'}</div>`}</div>`,
-   canEdit?`<button class="btn" onclick="prodEdit()">+ صنف جديد</button><button class="btn sec" onclick="prodImport()">استيراد من Excel/CSV</button><button class="btn sec" onclick="prodExport()">تصدير</button><button class="btn sec" onclick="window.print()">طباعة</button>`:`<button class="btn sec" onclick="prodExport()">تصدير</button>`);
+   canEdit?`<button class="btn" onclick="prodEdit()">+ صنف جديد</button><button class="btn sec" onclick="prodImport()">استيراد من Excel/CSV</button><button class="btn sec" onclick="prodExport()">تصدير</button><button class="btn sec" onclick="starterLoad()">تحميل كتالوج تجريبي</button><button class="btn sec" onclick="starterDelete()">حذف الأصناف التجريبية</button><button class="btn sec" onclick="window.print()">طباعة</button>`:`<button class="btn sec" onclick="prodExport()">تصدير</button>`);
   const rf=()=>{pFilter={q:$('#f_q').value,cat:$('#f_c').value,st:$('#f_s').value};route().then(()=>{const i=$('#f_q');i.focus();i.setSelectionRange(i.value.length,i.value.length)})};
   let tm;$('#f_q').oninput=()=>{clearTimeout(tm);tm=setTimeout(rf,250)};$('#f_c').onchange=rf;$('#f_s').onchange=rf;
 };
@@ -447,6 +447,38 @@ async function importProducts(rows){
   await DB.tx(['audit_logs'],t=>t.audit('products.import','product',null,{added:res.added,updated:res.updated,errors:res.errors.length}));
   return res;
 }
+
+/* ---- كتالوج تجريبي اختياري (أسماء فقط، بدون أسعار أو مخزون) ---- */
+const STARTER_MARK='[تجريبي] ';
+const STARTER={
+'أطقم سفرة':['طقم سفرة 24 قطعة','طقم سفرة 36 قطعة','طقم صحون مسطحة','طقم صحون عميقة','طقم أطباق حلو','طقم سلطانيات','طبق تقديم كبير','صينية تقديم','طقم فناجين شاي','طقم فناجين قهوة','طقم أكواب زجاج','إبريق شاي','سكرية','طقم أطباق سلطة','طقم أطباق ميلامين'],
+'أواني الطبخ':['حلة ألومنيوم صغيرة','حلة ألومنيوم وسط','حلة ألومنيوم كبيرة','حلة ستانلس','طقم حلل ستانلس','طاسة تيفال','طاسة جرانيت','طاسة قلي','قدرة ضغط','كسرولة','حلة شوربة','حلة مكرونة بمصفاة','براد شاي','غلاية مياه','صينية فرن','قالب كيك'],
+'أطقم التقديم':['طقم تقديم زجاج','طقم تقديم ستانلس','طقم تقديم خشب','طقم عصير','طقم مياه','طقم كاسات','طقم حلويات','طبق فاكهة','طبق مكسرات','سلة خبز','حامل كيك','دورق زجاج','دورق بلاستيك','صينية تقديم مستديرة','طقم مقبلات'],
+'توابل وتوزيع':['برطمان توابل زجاج','طقم برطمانات توابل','حامل توابل','علبة ملح','علبة سكر','علبة شاي','علبة بن','علبة أرز','علبة مكرونة','علبة بقوليات','موزع زيت','موزع خل','هون نحاس','هون خشب','مطحنة فلفل'],
+'شوك ومعالق وسكاكين':['طقم معالق 6 قطع','طقم شوك 6 قطع','طقم سكاكين 6 قطع','طقم أدوات مائدة 24 قطعة','طقم أدوات مائدة 72 قطعة','معلقة شاي','معلقة تقديم','مغرفة','مغرفة شوربة','سكينة مطبخ كبيرة','سكينة تقشير','سكينة خبز','مقص مطبخ','فتاحة علب','مبشرة'],
+'رفايع المطبخ':['مصفاة','مصفاة شاي','مضرب بيض يدوي','سلوتة ستانلس','ملقط مطبخ','مقلب خشب','بطاطسية','عصارة ليمون','قطاعة بيتزا','فتاحة زجاجات','مقشرة خضار','مدق لحمة','شوكة طبخ','ملعقة سيليكون','مضرب سيليكون','لوح تقطيع'],
+'أدوات الشرب':['كوب زجاج','طقم أكواب زجاج 6 قطع','كوب شاي زجاج','كوب بالأذن','كوب بلاستيك','مج قهوة','زجاجة مياه','ترمس شاي','ترمس مياه','دورق مياه','كوب سفر','قشة شرب','طقم أكواب عصير','كاسة مياه','حافظة مياه'],
+'مستلزمات التنظيف':['مقشة','مقشة كهربائية يدوية','جاروف','ممسحة','دلو','دلو مع عصارة','فوطة تنظيف','إسفنجة أطباق','ليفة','سلك جلي','قفاز تنظيف','سلة مهملات','كيس قمامة','فرشاة حمام','فرشاة أطباق','ماسورة تسليك'],
+'بلاستيك ومنزلي':['علبة حفظ طعام','طقم علب حفظ','طبق بلاستيك','كرسي بلاستيك','طاولة بلاستيك','سلة غسيل','سلة مهملات بلاستيك','جردل بلاستيك','طشت','حوض غسيل','شماعة','منشر غسيل','مشبك غسيل','كيس تخزين','علبة ثلاجة','صندوق تخزين']
+};
+window.starterLoad=()=>guard(async()=>{Auth.need('products.edit');
+  if(!await confirmBox('تحميل كتالوج تجريبي: أسماء أصناف شائعة فقط بدون أي سعر أو رصيد أو باركود. كلها بعلامة [تجريبي] وتقدر تعدلها أو تحذفها. تكمل؟'))return;
+  const cs=await DB.all('categories');const rows=[CSV_HEAD];let skipped=[];
+  for(const [dep,names] of Object.entries(STARTER)){
+    if(!cs.find(c=>c.name===dep)){skipped.push(dep);continue}
+    for(const n of names)rows.push(['',STARTER_MARK+n,'',dep,'قطعة','0','0','','0','صنف تجريبي: عدّل الاسم والسعر قبل الاستخدام','فعال'])}
+  const ex=(await DB.all('products')).filter(p=>(p.name||'').startsWith(STARTER_MARK)).map(p=>p.name);
+  const body=rows.filter((r,i)=>i===0||!ex.includes(r[1]));
+  if(body.length<2){toast('الكتالوج التجريبي محمّل بالفعل');return}
+  const res=await importProducts(body);
+  await DB.tx(['audit_logs'],t=>t.audit('products.starter_catalog','product',null,{added:res.added}));
+  toast(`تمت إضافة ${res.added} صنف تجريبي${skipped.length?'، وتخطي أقسام غير موجودة بالاسم: '+skipped.join('، '):''}`);route()});
+window.starterDelete=()=>guard(async()=>{Auth.need('products.edit');
+  const ps=(await DB.all('products')).filter(p=>(p.name||'').startsWith(STARTER_MARK));
+  if(!ps.length){toast('لا توجد أصناف تجريبية');return}
+  if(!await confirmBox(`حذف ${ps.length} صنف تجريبي لم يتحرك عليه مخزون؟ الأصناف التي عليها حركة تبقى.`))return;
+  let d=0,k=0;for(const p of ps){try{await Biz.deleteProduct(p.id);d++}catch(e){k++}}
+  toast(`تم حذف ${d}${k?'، وتعذر حذف '+k+' (عليها حركة)':''}`);route()});
 
 /* ---- المستخدمون ---- */
 Views.users=async root=>{
