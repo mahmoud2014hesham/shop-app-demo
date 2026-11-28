@@ -335,7 +335,7 @@ Views.dashboard=async root=>{
    <div class="card"><div>أصناف عند الحد الأدنى</div><div class="stat" style="color:var(--warn)">${low.length}</div></div>
    <div class="card"><div>عمليات في انتظار المزامنة</div><div class="stat">${pend}</div></div></div>
    <div class="card"><h3>أصناف وصلت للحد الأدنى</h3>${low.length?`<table><tr><th>الصنف</th><th>الرصيد</th><th>الحد الأدنى</th></tr>${low.map(p=>`<tr><td>${esc(p.name)}</td><td>${tot[p.id]||0}</td><td>${p.min_stock}</td></tr>`).join('')}</table>`:'<div class="empty">لا توجد أصناف ناقصة</div>'}</div>
-   <div class="card"><b>حالة المرحلة ١:</b> الأقسام، الوحدات، الأصناف، المخازن، المستخدمون، سجل العمليات، النسخ الاحتياطي. الكاشير والمبيعات في المرحلة ٢. لا توجد بيانات تجريبية في البرنامج.</div>`);
+`);
 };
 
 /* ---- الأقسام ---- */
@@ -568,7 +568,7 @@ Views.backup=async root=>{
   root.innerHTML=shell('النسخ الاحتياطي',`<div class="card"><p>صدّر نسخة كاملة من بيانات المحل (ملف JSON) واحتفظ بها خارج الجهاز. الاستعادة تستبدل كل البيانات الحالية.</p>
   <div class="row"><button class="btn" id="b_e">تصدير نسخة احتياطية</button><button class="btn sec" id="b_i">استعادة من ملف</button></div><input type="file" id="b_f" accept=".json" style="display:none">
   <p style="color:var(--muted)">آخر نسخة: ${S.last_backup?fdt(S.last_backup):'لم تتم بعد'}</p></div>
-  <div class="card" style="color:var(--muted)">النسخ الدوري التلقائي والتنبيه عند الفشل في المرحلة ٧.</div>`);
+`);
   $('#b_e').onclick=()=>guard(async()=>{const d={app:'hardware_pos',version:1,exported_at:now(),data:{}};for(const s of BACKUP_STORES)d.data[s]=await DB.all(s);
     d.data.settings=d.data.settings.filter(x=>x.key!=='last_backup');
     download(`نسخة_${(S.shop_name||'المحل')}_${now().slice(0,10)}.json`,JSON.stringify(d),'application/json');
