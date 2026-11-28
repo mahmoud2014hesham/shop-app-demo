@@ -420,14 +420,14 @@ window.prodExport=()=>guard(async()=>{
   download('الأصناف.csv',csvEncode(rows),'text/csv;charset=utf-8');
   await DB.tx(['audit_logs'],t=>t.audit('products.export','product',null,{count:ps.length}));
 });
-window.prodImport=()=>{openModal(`<h3>استيراد الأصناف</h3><p>الملف بصيغة CSV (من Excel: حفظ باسم ← CSV UTF-8). الصف الأول عناوين الأعمدة بنفس ترتيب ملف التصدير. الأقسام والوحدات غير الموجودة تُنشأ تلقائيًا. الأصناف الموجودة بنفس الكود تُحدَّث.</p>
-  <input type="file" id="i_f" accept=".csv,text/csv"><br><br><div class="row"><button class="btn" id="i_go">استيراد</button><button class="btn sec" onclick="closeModal()">إلغاء</button><button class="btn sec" id="i_t">تنزيل ملف نموذجي</button></div><div id="i_r"></div>`);
+window.prodImport=()=>{openModal(`<h3>استيراد الأصناف</h3><p>الملف بصيغة Excel (xlsx) أو CSV. الصف الأول عناوين الأعمدة بنفس ترتيب ملف التصدير. الأقسام والوحدات غير الموجودة تُنشأ تلقائيًا. الأصناف الموجودة بنفس الكود تُحدَّث.</p>
+  <input type="file" id="i_f" accept=".csv,.xlsx,text/csv"><br><br><div class="row"><button class="btn" id="i_go">استيراد</button><button class="btn sec" onclick="closeModal()">إلغاء</button><button class="btn sec" id="i_t">تنزيل ملف نموذجي</button></div><div id="i_r"></div>`);
   $('#i_t').onclick=()=>download('نموذج_استيراد_الأصناف.csv',csvEncode([[...CSV_HEAD,...CSV_UNIT_HEAD]]),'text/csv;charset=utf-8');
   $('#i_go').onclick=()=>guard(async()=>{const f=$('#i_f').files[0];if(!f)throw new AppErr('اختر ملفًا أولًا');
-    const rows=csvParse(await f.text());const res=await importProducts(rows);
+    const rows=/\.xlsx$/i.test(f.name)?xlsxToProductRows(await xlsxRows(await f.arrayBuffer())):csvParse(await f.text());const res=await importProducts(rows);
     $('#i_r').innerHTML=`<p>تم: إضافة ${res.added}، تحديث ${res.updated}.</p>${res.errors.length?`<p style="color:var(--danger)">أخطاء (${res.errors.length}):</p><ul>${res.errors.slice(0,30).map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:''}`;route.soft=1;});
 };
-async function importProducts(rows){
+async function importProducts(rows,skipSet){
   Auth.need('products.edit');
   if(rows.length<2)throw new AppErr('الملف فارغ أو لا يحتوي على بيانات');
   const res={added:0,updated:0,errors:[]};
@@ -440,6 +440,7 @@ async function importProducts(rows){
       const gu=async n=>{let u=us.find(x=>x.name===n);if(!u){u=await Biz.saveUnit({name:n});us.push(u)}return u};
       const bu=await gu(r[4]);const units=[];
       for(let k=11;k+3<r.length+1;k+=5){if(!r[k])continue;const un=await gu(r[k]);units.push({unit_id:un.id,factor:num(r[k+1]),sale_price:num(r[k+2]||0),cost_price:num(r[k+3]||0),barcode:r[k+4]||''})}
+      if(skipSet&&skipSet.has(cat.id+'|'+r[1]))continue;
       const old=r[0]?ps.find(x=>x.code===r[0]):null;
       const p={...(old||{}),code:r[0]||'',name:r[1],barcode:r[2],category_id:cat.id,base_unit_id:bu.id,cost_price:r[5]===''&&old?old.cost_price:num(r[5]||0),sale_price:num(r[6]||0),sale_price2:r[7]===''?null:num(r[7]),min_stock:num(r[8]||0),desc:r[9]||'',active:r[10]!=='غير فعال',units,image:old?.image||'',main_supplier:old?.main_supplier||''};
       const saved=await Biz.saveProduct(p,null);if(old){ps=ps.map(x=>x.id===saved.id?saved:x);res.updated++}else{ps.push(saved);res.added++}
@@ -449,36 +450,58 @@ async function importProducts(rows){
 }
 
 /* ---- كتالوج تجريبي اختياري (أسماء فقط، بدون أسعار أو مخزون) ---- */
-const STARTER_MARK='[تجريبي] ';
-const STARTER={
-'أطقم سفرة':['طقم سفرة 24 قطعة','طقم سفرة 36 قطعة','طقم صحون مسطحة','طقم صحون عميقة','طقم أطباق حلو','طقم سلطانيات','طبق تقديم كبير','صينية تقديم','طقم فناجين شاي','طقم فناجين قهوة','طقم أكواب زجاج','إبريق شاي','سكرية','طقم أطباق سلطة','طقم أطباق ميلامين'],
-'أواني الطبخ':['حلة ألومنيوم صغيرة','حلة ألومنيوم وسط','حلة ألومنيوم كبيرة','حلة ستانلس','طقم حلل ستانلس','طاسة تيفال','طاسة جرانيت','طاسة قلي','قدرة ضغط','كسرولة','حلة شوربة','حلة مكرونة بمصفاة','براد شاي','غلاية مياه','صينية فرن','قالب كيك'],
-'أطقم التقديم':['طقم تقديم زجاج','طقم تقديم ستانلس','طقم تقديم خشب','طقم عصير','طقم مياه','طقم كاسات','طقم حلويات','طبق فاكهة','طبق مكسرات','سلة خبز','حامل كيك','دورق زجاج','دورق بلاستيك','صينية تقديم مستديرة','طقم مقبلات'],
-'توابل وتوزيع':['برطمان توابل زجاج','طقم برطمانات توابل','حامل توابل','علبة ملح','علبة سكر','علبة شاي','علبة بن','علبة أرز','علبة مكرونة','علبة بقوليات','موزع زيت','موزع خل','هون نحاس','هون خشب','مطحنة فلفل'],
-'شوك ومعالق وسكاكين':['طقم معالق 6 قطع','طقم شوك 6 قطع','طقم سكاكين 6 قطع','طقم أدوات مائدة 24 قطعة','طقم أدوات مائدة 72 قطعة','معلقة شاي','معلقة تقديم','مغرفة','مغرفة شوربة','سكينة مطبخ كبيرة','سكينة تقشير','سكينة خبز','مقص مطبخ','فتاحة علب','مبشرة'],
-'رفايع المطبخ':['مصفاة','مصفاة شاي','مضرب بيض يدوي','سلوتة ستانلس','ملقط مطبخ','مقلب خشب','بطاطسية','عصارة ليمون','قطاعة بيتزا','فتاحة زجاجات','مقشرة خضار','مدق لحمة','شوكة طبخ','ملعقة سيليكون','مضرب سيليكون','لوح تقطيع'],
-'أدوات الشرب':['كوب زجاج','طقم أكواب زجاج 6 قطع','كوب شاي زجاج','كوب بالأذن','كوب بلاستيك','مج قهوة','زجاجة مياه','ترمس شاي','ترمس مياه','دورق مياه','كوب سفر','قشة شرب','طقم أكواب عصير','كاسة مياه','حافظة مياه'],
-'مستلزمات التنظيف':['مقشة','مقشة كهربائية يدوية','جاروف','ممسحة','دلو','دلو مع عصارة','فوطة تنظيف','إسفنجة أطباق','ليفة','سلك جلي','قفاز تنظيف','سلة مهملات','كيس قمامة','فرشاة حمام','فرشاة أطباق','ماسورة تسليك'],
-'بلاستيك ومنزلي':['علبة حفظ طعام','طقم علب حفظ','طبق بلاستيك','كرسي بلاستيك','طاولة بلاستيك','سلة غسيل','سلة مهملات بلاستيك','جردل بلاستيك','طشت','حوض غسيل','شماعة','منشر غسيل','مشبك غسيل','كيس تخزين','علبة ثلاجة','صندوق تخزين']
-};
+const STARTER_MARK='من القائمة الأولية: عدّل السعر قبل الاستخدام';
+const STARTER={"أدوات المطبخ": ["ملاعق", "شوك", "سكاكين", "مغارف", "مقشرات", "مبشرات", "فتاحات", "مقصات مطبخ", "ألواح تقطيع", "قوالب", "مصفاة", "منخل", "قمع", "مضرب يدوي", "عصارة يدوية", "كسارة ثوم", "حامل أدوات", "أدوات تقديم"], "حلل وأواني الطهي": ["حلل ألومنيوم", "حلل جرانيت", "حلل استانلس", "حلل ضغط", "طاسات", "صواني", "أطباق فرن", "قوالب كيك", "قوالب مافن", "غلايات", "براد شاي", "كنكة", "حلة لبن", "أواني بخار", "أواني طهي"], "تخزين وحفظ الطعام": ["علب بلاستيك", "علب زجاج", "علب محكمة", "علب ثلاجة", "علب فريزر", "برطمانات", "زجاجات مياه", "ترمس", "حافظات طعام", "أكياس حفظ", "ورق فويل", "ورق زبدة", "نايلون تغليف", "سلال تخزين"], "أطباق ومستلزمات السفرة": ["أطباق", "أكواب", "مج", "فناجين", "طقم شاي", "طقم قهوة", "طقم عشاء", "أطباق تقديم", "سلطانيات", "صواني تقديم", "ملاعق تقديم", "أطقم سفرة"], "تنظيف المنزل": ["مكانس يدوية", "جوارب ممسحة", "ممسحة", "مسّاحات زجاج", "فرش تنظيف", "ليف", "إسفنج", "سلك مواعين", "جردل", "طشت", "مقشة", "جاروف", "منفضة", "قفازات", "رشاشات", "منظّمات تنظيف"], "حمام": ["دش", "حامل صابون", "صابونة", "فرشاة حمام", "حامل فرش أسنان", "سلة حمام", "سجادة حمام", "ستارة حمام", "مناشف", "منظّم حمام", "سلة غسيل"], "منظمات وديكور": ["منظمات أدراج", "منظمات مطبخ", "رفوف", "حامل توابل", "حامل أكواب", "سلال", "علّاقات", "صناديق", "ديكور بسيط", "مزهريات", "إطارات"], "بلاستيك": ["أطباق بلاستيك", "أكواب بلاستيك", "ملاعق بلاستيك", "طشت", "جردل", "سلة", "كرسي بلاستيك", "ترابيزة بلاستيك", "علب", "أغطية", "حافظات", "مستلزمات أطفال"], "أجهزة ومستلزمات كهربائية": ["خلاط", "كبة", "مضرب كهربائي", "مطحنة", "غلاية كهربائية", "مكواة", "مروحة", "توستر", "محضّر طعام", "شواية", "ميزان مطبخ", "قطع غيار وإكسسوارات"], "مستلزمات منزلية متنوعة": ["مفارش", "مشابك غسيل", "حبال غسيل", "أدوات خياطة", "إبر", "خيط", "بطاريات", "مصابيح", "شريط لاصق", "أدوات بسيطة", "مستلزمات موسمية"]};
 window.starterLoad=()=>guard(async()=>{Auth.need('products.edit');
-  if(!await confirmBox('تحميل كتالوج تجريبي: أسماء أصناف شائعة فقط بدون أي سعر أو رصيد أو باركود. كلها بعلامة [تجريبي] وتقدر تعدلها أو تحذفها. تكمل؟'))return;
-  const cs=await DB.all('categories');const rows=[CSV_HEAD];let skipped=[];
-  for(const [dep,names] of Object.entries(STARTER)){
-    if(!cs.find(c=>c.name===dep)){skipped.push(dep);continue}
-    for(const n of names)rows.push(['',STARTER_MARK+n,'',dep,'قطعة','0','0','','0','صنف تجريبي: عدّل الاسم والسعر قبل الاستخدام','فعال'])}
-  const ex=(await DB.all('products')).filter(p=>(p.name||'').startsWith(STARTER_MARK)).map(p=>p.name);
-  const body=rows.filter((r,i)=>i===0||!ex.includes(r[1]));
-  if(body.length<2){toast('الكتالوج التجريبي محمّل بالفعل');return}
-  const res=await importProducts(body);
+  const cs=await DB.all('categories');const newDeps=Object.keys(STARTER).filter(d=>!cs.find(c=>c.name===d));
+  if(!await confirmBox(`تحميل القائمة الأولية (${Object.values(STARTER).flat().length} صنف، أسماء ووحدة قطعة فقط، بدون سعر أو رصيد أو باركود). ${newDeps.length?'سيتم إنشاء '+newDeps.length+' قسم جديد بأسماء من ملفك بجانب أقسامك الحالية، وتقدر تعدلها أو تعطلها. ':''}تكمل؟`))return;
+  const ex=new Set((await DB.all('products')).filter(p=>p.desc===STARTER_MARK).map(p=>p.category_id+'|'+p.name));
+  const catId=n=>(cs.find(c=>c.name===n)||{}).id;
+  const rows=[CSV_HEAD];for(const [dep,names] of Object.entries(STARTER))for(const n of names)rows.push(['',n,'',dep,'قطعة','0','0','','0',STARTER_MARK,'فعال']);
+  const res=await importProducts(rows,ex);
   await DB.tx(['audit_logs'],t=>t.audit('products.starter_catalog','product',null,{added:res.added}));
-  toast(`تمت إضافة ${res.added} صنف تجريبي${skipped.length?'، وتخطي أقسام غير موجودة بالاسم: '+skipped.join('، '):''}`);route()});
+  toast(`تمت إضافة ${res.added} صنف من القائمة الأولية${res.errors.length?' (أخطاء: '+res.errors.length+')':''}`);route()});
 window.starterDelete=()=>guard(async()=>{Auth.need('products.edit');
-  const ps=(await DB.all('products')).filter(p=>(p.name||'').startsWith(STARTER_MARK));
-  if(!ps.length){toast('لا توجد أصناف تجريبية');return}
-  if(!await confirmBox(`حذف ${ps.length} صنف تجريبي لم يتحرك عليه مخزون؟ الأصناف التي عليها حركة تبقى.`))return;
+  const ps=(await DB.all('products')).filter(p=>p.desc===STARTER_MARK);
+  if(!ps.length){toast('لا توجد أصناف من القائمة الأولية');return}
+  if(!await confirmBox(`حذف ${ps.length} صنف من القائمة الأولية لم يتحرك عليه مخزون؟ الأصناف التي عليها حركة تبقى.`))return;
   let d=0,k=0;for(const p of ps){try{await Biz.deleteProduct(p.id);d++}catch(e){k++}}
   toast(`تم حذف ${d}${k?'، وتعذر حذف '+k+' (عليها حركة)':''}`);route()});
+
+/* ---- قراءة ملف xlsx مباشرة بدون مكتبات ---- */
+async function inflateRaw(u8){const ds=new DecompressionStream('deflate-raw');const w=ds.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await new Response(ds.readable).arrayBuffer())}
+async function xlsxRows(buf){
+  const u8=new Uint8Array(buf),dv=new DataView(buf),dec=new TextDecoder();
+  let e=u8.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new AppErr('الملف ليس xlsx صالحًا');
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const files={};
+  for(let i=0;i<n;i++){const m=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);
+    const name=dec.decode(u8.subarray(p+46,p+46+nl));files[name]={m,cs,off};p+=46+nl+xl+cl}
+  const get=async nm=>{const f=files[nm];if(!f)return null;const ln=dv.getUint16(f.off+26,true),lx=dv.getUint16(f.off+28,true);const st=f.off+30+ln+lx;const raw=u8.subarray(st,st+f.cs);
+    return dec.decode(f.m===0?raw:await inflateRaw(raw))};
+  const X=s=>new DOMParser().parseFromString(s,'application/xml');
+  const wbx=X(await get('xl/workbook.xml')),rel=X(await get('xl/_rels/workbook.xml.rels'));
+  const sheets=[...wbx.getElementsByTagName('sheet')];
+  let sh=sheets.find(s=>s.getAttribute('name')==='قاعدة الأصناف')||sheets[0];
+  const rid=sh.getAttribute('r:id')||sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships','id');
+  const tg=[...rel.getElementsByTagName('Relationship')].find(r=>r.getAttribute('Id')===rid).getAttribute('Target');
+  const path=tg.startsWith('/')?tg.slice(1):'xl/'+tg;
+  const ss=[];const sst=await get('xl/sharedStrings.xml');if(sst)[...X(sst).getElementsByTagName('si')].forEach(si=>ss.push([...si.getElementsByTagName('t')].map(t=>t.textContent).join('')));
+  const doc=X(await get(path));const out=[];
+  for(const r of doc.getElementsByTagName('row')){const row=[];
+    for(const c of r.getElementsByTagName('c')){const ref=c.getAttribute('r')||'';let col=0;for(const ch of ref.replace(/[0-9]/g,''))col=col*26+ch.charCodeAt(0)-64;col--;
+      const t=c.getAttribute('t');let v='';
+      if(t==='inlineStr')v=[...c.getElementsByTagName('t')].map(x=>x.textContent).join('');
+      else{const ve=c.getElementsByTagName('v')[0];v=ve?ve.textContent:'';if(t==='s')v=ss[+v]||''}
+      row[col]=v}
+    for(let i=0;i<row.length;i++)if(row[i]===undefined)row[i]='';out.push(row)}
+  return out.filter(r=>r.some(x=>String(x).trim()!==''))}
+function xlsxToProductRows(x){
+  const h=(x[0]||[]).map(s=>String(s||'').trim());
+  if(h[0]==='القسم'&&(h[1]||'').startsWith('الصنف')){ // تخطيط ملف القاعدة
+    const rows=[CSV_HEAD];for(const r of x.slice(1)){const g=i=>String(r[i]??'').trim();if(!g(1))continue;
+      rows.push([g(4),g(2)?g(1)+' '+g(2):g(1),g(3),g(0),g(5)||'قطعة',g(7),g(8),'',g(9),g(13),'فعال'])}
+    return rows}
+  return x}
 
 /* ---- المستخدمون ---- */
 Views.users=async root=>{
